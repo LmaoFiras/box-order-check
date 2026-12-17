@@ -55,7 +55,7 @@ const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
-  return { lineId: newLineId(), po: { ...blank }, job: { ...blank } };
+  return { lineId: newLineId(), po: { ...blank }, job: { ...blank }, additionalDescriptionEnabled: false, additionalDescriptionBy: 'customer', additionalDescription: '' };
 }
 
 function orderLineItems(order) {
@@ -412,6 +412,10 @@ export default function App() {
       if (quantity && rate && amount && Math.abs(quantity * rate - amount) > 0.01) {
         itemDifferences.push(`Line ${index + 1}: quantity × rate does not match the entered line amount.`);
       }
+      if (line.additionalDescriptionEnabled && line.additionalDescription?.trim()) {
+        const source = line.additionalDescriptionBy === 'supplier' ? 'supplier' : 'customer';
+        completenessWarnings.push(`Line ${index + 1}: last-minute description from the ${source} needs review before production.`);
+      }
     });
     const totalValue = orderTotals.totalValue.trim() || (calculatedSubtotal ? calculatedSubtotal.toFixed(2) : '');
     const tax = orderTotals.tax.trim();
@@ -478,6 +482,10 @@ export default function App() {
 
   function updateLineItem(index, side, key, value) {
     setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [side]: { ...line[side], [key]: value } } : line));
+  }
+
+  function updateLineNote(index, key, value) {
+    setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [key]: value } : line));
   }
 
   function removeLineItem(index) {
@@ -557,6 +565,7 @@ export default function App() {
                       return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
                     })}
                   </div>
+                  {line.additionalDescriptionEnabled && line.additionalDescription?.trim() && <div className="line-additional-description"><b>Last-minute description · {line.additionalDescriptionBy === 'supplier' ? 'Supplier' : 'Customer'}</b><p>{line.additionalDescription}</p></div>}
                 </section>;
                 })}
               </div>
@@ -603,6 +612,8 @@ export default function App() {
             <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
               <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div>
               <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? itemFields : jobFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
+              <div className="line-note-toggle"><label><input type="checkbox" checked={Boolean(line.additionalDescriptionEnabled)} onChange={event => updateLineNote(index,'additionalDescriptionEnabled',event.target.checked)} /><span>Add a last-minute description</span></label></div>
+              {line.additionalDescriptionEnabled && <div className="line-note-fields"><label>Provided by<select value={line.additionalDescriptionBy || 'customer'} onChange={event => updateLineNote(index,'additionalDescriptionBy',event.target.value)}><option value="customer">Customer / buyer</option><option value="supplier">Supplier / our company</option></select></label><label>Additional description<textarea value={line.additionalDescription || ''} onChange={event => updateLineNote(index,'additionalDescription',event.target.value)} placeholder="Enter the extra product instructions or details" rows={3} /></label></div>}
               <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's print file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
             </section>)}</div>
             <div className="order-total-editor">
