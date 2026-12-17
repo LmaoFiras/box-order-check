@@ -87,8 +87,9 @@ function parsePurchaseOrderItems(lines) {
   let inTable = false;
   for (const line of lines) {
     const match = line.match(/^\s*(\d{1,3})\s+([A-Z0-9][A-Z0-9/-]{2,})\s+(.+)$/i);
-    if (match) { collected.push({ serial: match[1], itemCode: match[2], text: match[3] }); inTable = true; }
-    else if (/^(?:total|discount|tax|net total|amount in words|delivery terms|remarks|note|prepared by|approved by|for\b)\b/i.test(line.trim())) inTable = false;
+    const looksLikeMaterialDescription = match && /^(?:ply|flute|kraft|brown|white|sheet|box|carton|board)$/i.test(match[2]);
+    if (match && !looksLikeMaterialDescription) { collected.push({ serial: match[1], itemCode: match[2], text: match[3] }); inTable = true; }
+    else if (/^(?:total|discount|tax|input\s+vat|net total|amount in words|delivery terms|remarks|note|prepared by|approved by|for\b)\b/i.test(line.trim())) inTable = false;
     else if (inTable) {
       collected[collected.length - 1].text += ` ${line}`;
     }
@@ -101,10 +102,9 @@ function parsePurchaseOrderItems(lines) {
     const size = description.match(/\b\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?\s*mm\b/i)?.[0] || '';
     const board = description.match(/\b\d+\s*[- ]?ply\b/i)?.[0] || '';
     const printText = amount ? text.slice(amount.index + amount[0].length) : text;
-    const printMatch = text.match(/\b(?:brown|white|kraft|printed|print(?:ing)?|flexo|offset|varnish|lamination|no print)\b/i);
-    const print = printText.trim() || (printMatch ? text.slice(printMatch.index).trim() : '');
+    const print = printText.trim();
     return { itemCode: item.itemCode, description, size, board, print, quantity, rate: amount?.[3] || '', amount: amount?.[4] || '' };
-  }).filter(item => item.itemCode || item.description);
+  }).filter(item => item.description && item.quantity && item.rate && item.amount);
 }
 
 function openDocumentStore() {
@@ -138,29 +138,50 @@ async function loadDocument(id) {
 function suggestFieldsFromText(text) {
   const flat = text.replace(/\s+/g, ' ').trim();
   const dimensions = flat.match(/\b\d+(?:[.,]\d+)?\s*(?:mm|cm)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm)?\b/i)?.[0] || '';
-  const board = flat.match(/\b(?:[A-Z]{1,3}[- ]?flute(?:\s*[,;/]?\s*\d+\s*[- ]?ply)?|\d+\s*[- ]?ply\b)[^.;]{0,24}/i)?.[0]?.trim() || flat.match(/\b(?:board|material|paper)\s*[:=-]\s*([^.;]{3,40})/i)?.[1]?.trim() || '';
-  const print = flat.match(/\b(?:print(?:ing)?\s*[:=-]\s*)?\d+\s*colou?r(?:s)?(?:\s*(?:\+|and)\s*(?:varnish|lamination|coating))?(?:\s+(?:flexo|offset))?/i)?.[0]?.trim() || flat.match(/\b(?:flexo|offset|no print|varnish|lamination)\b[^.;]{0,20}/i)?.[0]?.trim() || '';
+  const board = flat.match(/\b(?:[A-Z]{1,3}[- ]?flute(?:\s*[,;/]?\s*\d+\s*[- ]?ply)?|\d+\s*[- ]?ply)\b/i)?.[0]?.trim() || flat.match(/\b(?:board|material|paper)\s*[:=-]\s*([^.;]{3,40})/i)?.[1]?.trim() || '';
+  const print = flat.match(/\b(?:print(?:ing)?\s*[:=-]\s*)?\d+\s*colou?r(?:s)?(?:\s*(?:\+|and)\s*(?:varnish|lamination|coating))?(?:\s+(?:flexo|offset))?/i)?.[0]?.trim() || flat.match(/\b(?:printing|print)\s*[:=-]\s*([^.;]{2,30})/i)?.[1]?.trim() || '';
   const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
   const datePattern = '(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4})';
   const delivery = flat.match(new RegExp(`(?:delivery|due|ship|required by)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
   const deliveryAddress = flat.match(/\bDelivery\s*[:|]*\s*(.+?)(?:\s+Delivery\s+Date\b|\s+Mode\s+of\b|\s+Payment\s+Terms\b|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
   const salesperson = flat.match(/\b(?:salesperson|sales person|sales rep|sales representative|account manager)\s*[:|=-]*\s*([A-Z][A-Z .'-]{2,50})/i)?.[1]?.trim() || '';
-  const orderId = flat.match(/\bPur\.?\s*Ord\.?\s*No\.?[\s:|]*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || flat.match(/\b(?:purchase\s*order\s*(?:no\.?|number|#)|po\s*(?:no\.?|number|#))\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || '';
+  const labeledOrderId = flat.match(/\b(?:Pur\.?\s*Ord\.?\s*No\.?|Voucher\s*No\.?|LPO\s*(?:No\.?|#)?)\s*[\s:|#-]*([A-Z0-9][A-Z0-9/-]{1,24})/i)?.[1] || flat.match(/\b(?:purchase\s*order\s*(?:no\.?|number|#)|po\s*(?:no\.?|number|#))\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || '';
+  const headerReference = headerLinesForId(text);
+  const orderId = labeledOrderId || headerReference || '';
   const headerLines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const buyerCompany = (headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').replace(/[|:]/g, '').trim();
+  const companyLinePattern = /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i;
+  const buyerCompanyIndex = headerLines.findIndex(line => companyLinePattern.test(line) && !/supplier/i.test(line));
+  const supplierLabelIndex = headerLines.findIndex(line => /^supplier\s*$/i.test(line));
+  const supplierCompanyIndex = supplierLabelIndex > -1
+    ? headerLines.findIndex((line, index) => index > supplierLabelIndex && companyLinePattern.test(line))
+    : headerLines.findIndex((line, index) => index > buyerCompanyIndex && companyLinePattern.test(line));
+  const supplierIndex = supplierLabelIndex > -1 ? supplierLabelIndex : supplierCompanyIndex;
+  const buyerText = supplierCompanyIndex > -1 ? headerLines.slice(0, supplierCompanyIndex).join(' ') : flat;
+  const supplierText = supplierCompanyIndex > -1 ? headerLines.slice(supplierCompanyIndex).join(' ') : flat;
+  const buyerCompany = (buyerCompanyIndex > -1 ? headerLines[buyerCompanyIndex] : headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').replace(/[|:]/g, '').trim();
   const supplierLine = headerLines.find(line => /supplier\s*name/i.test(line)) || '';
-  const supplier = supplierLine.match(/supplier\s*name\s*[:|]*\s*(.+?)(?:\s+PO\s+Ord\.?\s+Date|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
-  const companyContact = flat.match(/\b(?:Tel|telephone|company phone)\s*[:=]?\s*([+\d][\d ()-]{5,}\d)/i)?.[1]?.trim() || '';
-  const companyTrn = flat.match(/\bTRN\s*#?\s*[:=]?\s*(\d{10,15})/i)?.[1] || '';
-  const supplierTrn = flat.match(/\bSupplier\s+TRN\s*[:|=]*\s*(\d{10,15})/i)?.[1] || '';
-  const paymentDays = flat.match(/\bPayment\s+Terms?\s*[:|=\s]*([0-9]{1,3})\s*days?\b/i)?.[1] || '';
-  const totalValue = flat.match(/\bTotal\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
-  const tax = flat.match(/\bTax(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
-  const netTotal = flat.match(/\bNet\s+Total\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
+  const supplier = supplierLine.match(/supplier\s*name\s*[:|]*\s*(.+?)(?:\s+PO\s+Ord\.?\s+Date|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || (supplierCompanyIndex > -1 ? headerLines[supplierCompanyIndex].replace(/[|:]/g, '').trim() : supplierIndex > -1 ? headerLines.slice(supplierIndex + 1).find(line => line && !/^(?:industrial area|emirate|country|trn|contact)\b/i.test(line))?.replace(/[|:]/g, '').trim() : '') || '';
+  const companyContact = buyerText.match(/\b(?:Tel|telephone|company phone|contact)\s*[:;=]?\s*([+\d][\d ()-]{5,}\d)/i)?.[1]?.trim() || '';
+  const companyTrn = buyerText.match(/\bTRN\s*#?\s*[:=]?\s*(\d{10,15})/i)?.[1] || '';
+  const supplierTrn = supplierText.match(/\bTRN\s*#?\s*[:|=]?\s*(\d{10,15})/i)?.[1] || '';
+  const paymentDays = flat.match(/\b(?:Payment\s+Terms?\s*[:|=\s]*)?(\d{1,3})\s*days?\b/i)?.[1] || '';
+  const explicitTotal = flat.match(/\bTotal\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
+  const explicitTax = flat.match(/\bTax(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
+  const chargeable = flat.match(/\bAmount\s+Chargeable(?:\s+\(in\s+words\))?.{0,250}?\bAED\s*([\d,]+\.\d{2})/i)?.[1] || '';
+  const vatRate = flat.match(/\b(?:Input\s+)?VAT\s*(\d+(?:\.\d+)?)\s*%/i)?.[1] || '';
+  const netTotal = flat.match(/\bNet\s+Total\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || chargeable;
+  const tax = explicitTax || (netTotal && vatRate ? (numericValue(netTotal) * Number(vatRate) / (100 + Number(vatRate))).toFixed(2) : '');
+  const totalValue = explicitTotal || (netTotal && tax ? (numericValue(netTotal) - numericValue(tax)).toFixed(2) : '');
   const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,60})/i)?.[1]?.trim() || buyerCompany;
   const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
   const lineItems = parsePurchaseOrderItems(headerLines);
   return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
+}
+
+function headerLinesForId(text) {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 12);
+  const companyLine = lines.find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?)\b/i.test(line) && !/supplier/i.test(line));
+  return companyLine?.match(/\|\s*(\d{3,8})\s+\d{1,2}[-/.][A-Z0-9]{2,6}[-/.]\d{2,4}\b/i)?.[1] || '';
 }
 
 async function readDocument(file, onProgress) {
@@ -314,7 +335,7 @@ export default function App() {
       }
       setRecognizedText(current => ({ ...current, [prefix]: result.text }));
       const confidenceText = result.confidence == null ? '' : ` · OCR confidence ${result.confidence}%`;
-      const suggestionText = suggestions.lineItems.length ? `${count} product lines suggested` : `${count} fields suggested`;
+      const suggestionText = suggestions.lineItems.length ? `${count} product lines suggested` : result.method.includes('OCR') ? 'no reliable product lines detected; enter and review them manually' : `${count} fields suggested`;
       setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${suggestionText}. Review before saving.` }));
     } catch (error) {
       setReadStatus(current => ({ ...current, [prefix]: `${file.name} · Could not read this file. Enter its details manually.` }));
