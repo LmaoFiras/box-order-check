@@ -807,6 +807,25 @@ export default function App() {
     }));
   }
 
+  function copyPurchaseOrderToJobCard(index) {
+    setLineItems(current => current.map((line, lineIndex) => {
+      if (lineIndex !== index) return line;
+      const dimensions = String(line.po.size || '').match(/\d+(?:\.\d+)?/g) || [];
+      return { ...line, job: {
+        ...line.job,
+        description: line.po.description || line.job.description,
+        size: line.po.size || line.job.size,
+        board: line.po.board || line.job.board,
+        quantity: line.po.quantity || line.job.quantity,
+        ...(dimensions.length >= 3 ? { boxLength: dimensions[0], boxWidth: dimensions[1], boxHeight: dimensions[2] } : {})
+      } };
+    }));
+  }
+
+  function printJobCard() {
+    window.print();
+  }
+
   function updateLineNote(index, key, value) {
     setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [key]: value } : line));
   }
@@ -870,7 +889,33 @@ export default function App() {
             </section>
 
             <section className="panel detail-panel">
-              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="more-button">···</button></div>
+              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" onClick={printJobCard}>Print job card</button></div>
+              <section className="print-job-card">
+                <header><h1>PURE PACK BOXES IND LLC</h1><p>Sharjah, UAE</p><h2>JOB CARD</h2></header>
+                <div className="print-job-meta">
+                  <div><b>Customer name</b><span>{selected.jobOrderDetails?.customerName || selected.customer}</span></div>
+                  <div><b>Job No</b><span>{selected.jobOrderDetails?.jobNo || selected.id}</span></div>
+                  <div><b>LPO No</b><span>{selected.jobOrderDetails?.lpoNumber || '—'}</span></div>
+                  <div><b>LPO Date</b><span>{selected.jobOrderDetails?.lpoDate || '—'}</span></div>
+                  <div><b>Date</b><span>{selected.jobOrderDetails?.jobDate || '—'}</span></div>
+                  <div><b>Location</b><span>{selected.jobOrderDetails?.location || '—'}</span></div>
+                  <div><b>Delivery Date</b><span>{selected.jobOrderDetails?.deliveryDate || selected.due || '—'}</span></div>
+                </div>
+                {orderLineItems(selected).map((line, index) => {
+                  const details = line.job || {};
+                  const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
+                  const boxSize = [details.boxLength, details.boxWidth, details.boxHeight].every(Boolean) ? `${details.boxLength} × ${details.boxWidth} × ${details.boxHeight} mm` : details.size || line.po.size || '—';
+                  const printRows = [
+                    ['Description', details.description || line.po.description], ['Quantity', details.quantity || line.po.quantity], ['Box size (OD)', boxSize],
+                    ['Sheet size (mm)', [details.sheetWidth, details.sheetLength].filter(Boolean).join(' × ')], ['Scoring size (mm)', [details.score1, details.score2, details.score3].filter(Boolean).join(' × ')],
+                    ['Paper color', details.paperColor], ['Flute', details.flute], ['Ply', details.ply], ['Paper combination', details.paperCombination],
+                    ['Joint', details.joint], ['Printing', details.printing], ['No. of colours', details.colorCount], ['Delivery mode', details.deliveryMode],
+                    ['Finished quantity', details.finishedQuantity], ['Starting time', details.startingTime], ['Ending time', details.endingTime], ['Current price', details.currentPrice]
+                  ];
+                  return <section className="print-job-line" key={lineId}><h3>Product line {index + 1}</h3><table><tbody>{printRows.filter(([,value]) => value).map(([label,value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table><p className="print-artwork">Artwork / design: {line.artwork?.name || 'Not attached'}</p></section>;
+                })}
+                <footer><span>Prepared by: ____________________</span><span>Checked by: ____________________</span><span>Production: ____________________</span></footer>
+              </section>
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b><p>{selected.issues[0]}</p></div></div>}
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>Purchase order and job order details match.</p></div></div>}
               <div className="comparison-title"><div><h3>Order comparison</h3><p>Purchase order vs. job order</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
@@ -939,7 +984,7 @@ export default function App() {
             </section>
             <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. Job-card details and artwork are attached to the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
             <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
-              <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div>
+              <div className="line-item-editor-title"><b>Product line {index + 1}</b><div className="line-item-editor-actions"><button type="button" className="copy-po-button" onClick={() => copyPurchaseOrderToJobCard(index)}>Copy PO details to job card</button>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div></div>
               <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? productFields : jobProductFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div>{side === 'job' && <><h5 className="job-subheading">Production specifications</h5><div className="line-item-fields job-spec-fields">{jobProductionFields.map(([key,label]) => <label key={key}>{label}{key === 'paperColor' ? <select value={line.job[key] || ''} onChange={event => updateLineItem(index,'job',key,event.target.value)}><option value="">Select</option><option>Brown</option><option>White</option><option>Brown / White</option></select> : key === 'joint' ? <select value={line.job[key] || ''} onChange={event => updateLineItem(index,'job',key,event.target.value)}><option value="">Select</option><option>Glue</option><option>Pin</option></select> : <input value={line.job[key] || ''} onChange={event => updateLineItem(index, 'job', key, event.target.value)} placeholder={label} />}</label>)}</div></>}</div>)}</div>
               <div className="line-note-toggle"><label><input type="checkbox" checked={Boolean(line.additionalDescriptionEnabled)} onChange={event => updateLineNote(index,'additionalDescriptionEnabled',event.target.checked)} /><span>Add a last-minute description</span></label></div>
               {line.additionalDescriptionEnabled && <div className="line-note-fields"><label>Provided by<select value={line.additionalDescriptionBy || 'customer'} onChange={event => updateLineNote(index,'additionalDescriptionBy',event.target.value)}><option value="customer">Customer / buyer</option><option value="supplier">Supplier / our company</option></select></label><label>Additional description<textarea value={line.additionalDescription || ''} onChange={event => updateLineNote(index,'additionalDescription',event.target.value)} placeholder="Enter the extra product instructions or details" rows={3} /></label></div>}
