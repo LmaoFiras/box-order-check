@@ -54,7 +54,7 @@ const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
-  return { po: { ...blank }, job: { ...blank } };
+  return { lineId: crypto.randomUUID(), po: { ...blank }, job: { ...blank } };
 }
 
 function orderLineItems(order) {
@@ -220,7 +220,8 @@ export default function App() {
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [sourceFiles, setSourceFiles] = useState({ po: null, job: null, artwork: null });
+  const [sourceFiles, setSourceFiles] = useState({ po: null, job: null });
+  const [lineArtworkFiles, setLineArtworkFiles] = useState({});
   const [readStatus, setReadStatus] = useState({});
   const [recognizedText, setRecognizedText] = useState({});
   const [documentQuality, setDocumentQuality] = useState({});
@@ -246,21 +247,29 @@ export default function App() {
         const stored = await loadDocument(attachment.id);
         if (stored) urls[prefix] = URL.createObjectURL(stored.blob);
       }
+      for (const [index, line] of (selected.lineItems || []).entries()) {
+        if (!line.artwork) continue;
+        const stored = await loadDocument(line.artwork.id);
+        const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
+        if (stored) urls[`artwork-${lineId}`] = URL.createObjectURL(stored.blob);
+      }
       if (active) setStoredDocumentUrls({ ...urls });
       else Object.values(urls).forEach(URL.revokeObjectURL);
     }
     loadUrls().catch(() => {});
     return () => { active = false; Object.values(urls).forEach(URL.revokeObjectURL); };
-  }, [selected.id, selected.attachments]);
+  }, [selected.id, selected.attachments, selected.lineItems]);
 
   async function handleDocumentUpload(prefix, event) {
     const file = event.currentTarget.files?.[0];
     if (!file) return;
-    setSourceFiles(current => ({ ...current, [prefix]: file }));
-    if (prefix === 'artwork') {
-      setReadStatus(current => ({ ...current, artwork: `${file.name} · attached to this purchase order` }));
+    if (prefix.startsWith('artwork:')) {
+      const lineId = prefix.slice('artwork:'.length);
+      setLineArtworkFiles(current => ({ ...current, [lineId]: file }));
+      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · attached to this product line` }));
       return;
     }
+    setSourceFiles(current => ({ ...current, [prefix]: file }));
     setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading document…` }));
     try {
       const result = await readDocument(file, (status, progress) => {
@@ -369,9 +378,20 @@ export default function App() {
       window.alert('That PO number is already in the order desk.');
       return;
     }
-    const attachments = Object.fromEntries(['po','job','artwork'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
+    const attachments = Object.fromEntries(['po','job'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
+    const savedLineItems = lineItems.map((line, index) => {
+      const file = lineArtworkFiles[line.lineId];
+      return {
+        ...line,
+        artwork: file ? { id: `${id}::line-${index + 1}::artwork`, name: file.name, type: file.type } : null
+      };
+    });
     try {
-      for (const prefix of ['po','job','artwork']) if (sourceFiles[prefix]) await saveDocument(attachments[prefix].id, sourceFiles[prefix]);
+      for (const prefix of ['po','job']) if (sourceFiles[prefix]) await saveDocument(attachments[prefix].id, sourceFiles[prefix]);
+      for (let index = 0; index < savedLineItems.length; index++) {
+        const file = lineArtworkFiles[lineItems[index].lineId];
+        if (file && savedLineItems[index].artwork) await saveDocument(savedLineItems[index].artwork.id, file);
+      }
     } catch {
       window.alert('The files could not be saved in this browser. Please try again or continue with manual entry.');
       return;
@@ -381,14 +401,15 @@ export default function App() {
       due: values.due.trim(), companyContact: values.companyContact.trim(), companyTrn: values.companyTrn.trim(), supplierTrn: values.supplierTrn.trim(), paymentDays: values.paymentDays.trim(), sourceType: values.sourceType,
       totalValue, tax, netTotal,
       status: issues.length ? 'Needs review' : 'Approved', risk: itemDifferences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
-      lineItems: lineItems.map(line => ({ po: { ...line.po }, job: { ...line.job } })), issues
+      lineItems: savedLineItems.map(line => ({ ...line, po: { ...line.po }, job: { ...line.job } })), issues
     };
     setOrders(current => [newOrder, ...current]);
     setSelectedId(newOrder.id);
     setFilter('All orders');
     setQuery('');
     setIsAddOpen(false);
-    setSourceFiles({ po: null, job: null, artwork: null });
+    setSourceFiles({ po: null, job: null });
+    setLineArtworkFiles({});
     setReadStatus({});
     setRecognizedText({});
     setDocumentQuality({});
@@ -399,6 +420,13 @@ export default function App() {
 
   function updateLineItem(index, side, key, value) {
     setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [side]: { ...line[side], [key]: value } } : line));
+  }
+
+  function removeLineItem(index) {
+    const lineId = lineItems[index]?.lineId;
+    setLineItems(current => current.filter((_, row) => row !== index));
+    setLineArtworkFiles(current => { const next = { ...current }; delete next[lineId]; return next; });
+    setReadStatus(current => { const next = { ...current }; delete next[`artwork:${lineId}`]; return next; });
   }
 
   return (
@@ -458,8 +486,10 @@ export default function App() {
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>Purchase order and job order details match.</p></div></div>}
               <div className="comparison-title"><div><h3>Order comparison</h3><p>Purchase order vs. job order</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
               <div className="line-comparisons">
-                {orderLineItems(selected).map((line, index) => <section className="line-comparison" key={index}>
-                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.itemCode || line.po.description || 'Product details'}</b><span>{line.po.quantity ? `Qty ${line.po.quantity}` : ''}</span></div>
+                {orderLineItems(selected).map((line, index) => {
+                  const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
+                  return <section className="line-comparison" key={lineId}>
+                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.itemCode || line.po.description || 'Product details'}</b><span>{line.po.quantity ? `Qty ${line.po.quantity}` : ''}</span>{line.artwork && storedDocumentUrls[`artwork-${lineId}`] && <a href={storedDocumentUrls[`artwork-${lineId}`]} target="_blank" rel="noreferrer">Open this line's artwork</a>}</div>
                   <div className="compare-table"><div className="compare-header"><span>DETAIL</span><span>PURCHASE ORDER</span><span>JOB CARD</span></div>
                     {itemFields.map(([key, label]) => {
                       const poValue = line.po[key] || '';
@@ -469,7 +499,8 @@ export default function App() {
                       return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
                     })}
                   </div>
-                </section>)}
+                </section>;
+                })}
               </div>
               <div className="order-totals">
                 <div><span>Payment terms</span><b>{selected.paymentDays ? `${selected.paymentDays} days` : '—'}</b></div>
@@ -502,17 +533,18 @@ export default function App() {
               <label>Payment terms (days)<input name="paymentDays" type="number" min="0" placeholder="e.g. 90" /></label>
               <label>Order received as<select name="sourceType"><option>Online document</option><option>Paper order</option></select></label>
             </div>
-            <div className="upload-pair three-upload-cards">
-              {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","PDF or photo"],["artwork","Print artwork / design","Attach the approved design file"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
-                <div className="upload-card-heading"><div><b>{title}</b><small>{hint}</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept={prefix === 'artwork' ? undefined : 'application/pdf,image/*'} onChange={event => handleDocumentUpload(prefix,event)} /></div>
+            <div className="upload-pair two-upload-cards">
+              {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","PDF or photo"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
+                <div className="upload-card-heading"><div><b>{title}</b><small>{hint}</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept="application/pdf,image/*" onChange={event => handleDocumentUpload(prefix,event)} /></div>
                 <div className="upload-status">{readStatus[prefix] || sourceFiles[prefix]?.name || 'No file selected'}</div>
                 {recognizedText[prefix] && <details className="read-preview"><summary>Review text read from this file</summary><pre>{recognizedText[prefix].slice(0,1800)}</pre></details>}
               </section>)}
             </div>
-            <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. The job card is checked against the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
+            <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. Job-card details and artwork are attached to the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
             <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
-              <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => setLineItems(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>
+              <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div>
               <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? itemFields : jobFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
+              <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's print file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
             </section>)}</div>
             <div className="order-total-editor">
               <h3>Purchase order totals</h3>
@@ -522,7 +554,7 @@ export default function App() {
                 <label>Net total (calculated)<input value={orderTotals.totalValue && orderTotals.tax ? (numericValue(orderTotals.totalValue) + numericValue(orderTotals.tax)).toFixed(2) : orderTotals.netTotal} readOnly placeholder="Total value + tax" /></label>
               </div>
             </div>
-            <div className="modal-note">Each product line is checked separately. Missing dimensions, board, print details, or quantity will be held for review. Attached artwork stays with this order for staff to confirm against the print specification.</div>
+            <div className="modal-note">Each product line is checked separately. Attach the design for that specific line; it stays linked to the line when saved. Missing dimensions, board, print details, or quantity will be held for review.</div>
             <div className="modal-actions"><button type="button" className="return-button" onClick={() => setIsAddOpen(false)}>Cancel</button><button type="submit" className="approve-button">Run checks and save <span>→</span></button></div>
           </form>
         </div>}
