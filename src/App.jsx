@@ -94,7 +94,7 @@ function parsePurchaseOrderItems(lines) {
       collected[collected.length - 1].text += ` ${line}`;
     }
   }
-  return collected.map(item => {
+  const structuredItems = collected.map(item => {
     const text = item.text.replace(/\s+/g, ' ').trim();
     const amount = text.match(/\b(NOS|PCS?|UNITS?|BOXES?)\s+([\d,]+(?:\.\d+)?)\s+([\d,.]+)\s+([\d,.]+)/i);
     const quantity = amount?.[2] || '';
@@ -105,6 +105,51 @@ function parsePurchaseOrderItems(lines) {
     const print = printText.trim();
     return { itemCode: item.itemCode, description, size, board, print, quantity, rate: amount?.[3] || '', amount: amount?.[4] || '' };
   }).filter(item => item.description && item.quantity && item.rate && item.amount);
+  return structuredItems.length ? structuredItems : parseScannedProductLines(lines);
+}
+
+function parseScannedProductLines(lines) {
+  const cleaned = lines.map(line => String(line || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const starts = [];
+  cleaned.forEach((line, index) => {
+    if (/^(?:\d{1,2}[.)]?\s+)?\d{1,2}\s*[- ]?ply\b/i.test(line)) starts.push(index);
+  });
+  if (!starts.length) return [];
+
+  const stopLine = /^(?:input\s+vat|vat\b|tax\b|total\b|net\s+total|amount\s+chargeable|uae\s+dirham|authori[sz]ed\s+signatory|this\s+is\s+a\s+computer)/i;
+  const moneyText = cleaned.join(' ');
+  const rateAndAmount = starts.length === 1 ? moneyText.match(/\b([\d,]+\.\d{2})\s*\(?\s*(?:nos|pcs?|units?)\s+([\d,]+\.\d{2})\b/i) : null;
+  const explicitQuantity = starts.length === 1 ? moneyText.match(/\b(?:qty|quantity)\s*[:#=-]?\s*([\d,]+)\s*(nos|pcs?|units?)\b/i)
+    || moneyText.match(/\b([\d,]+)\s*(nos|pcs?|units?)\s+[\d,]+\.\d{2}\b/i) : null;
+  const rate = rateAndAmount?.[1] || '';
+  const amount = rateAndAmount?.[2] || '';
+  let quantity = explicitQuantity ? `${explicitQuantity[1]} ${explicitQuantity[2]}` : '';
+  if (!quantity && rate && amount) {
+    const derived = numericValue(amount) / numericValue(rate);
+    if (Number.isFinite(derived) && derived > 0 && Math.abs(derived - Math.round(derived)) < 0.0001) quantity = `${Math.round(derived)} Nos`;
+  }
+
+  return starts.map((start, itemIndex) => {
+    const nextStart = starts[itemIndex + 1] ?? cleaned.length;
+    const block = [];
+    for (let index = start; index < nextStart && block.length < 12; index++) {
+      if (index > start && stopLine.test(cleaned[index])) break;
+      const line = cleaned[index];
+      if (!/^(?:\||[|_\- ]{3,}|Flee\b|Amount\s+Chargeable|UAE\s+Dirham|authori[sz]ed|this\s+is\s+a\s+computer)/i.test(line)) block.push(line);
+    }
+    const description = block.join(' · ');
+    const sheetSize = description.match(/\b(?:sheet\s+size\s+(?:FD\s*)?)?(\d{3,5})\s*[x×*]\s*(\d{3,5})\s*mm\b/i);
+    const ply = description.match(/\b\d{1,2}\s*[- ]?ply\b/i)?.[0] || '';
+    const flute = description.match(/\b[A-Z]{1,2}\s*[- ]?flute\b/i)?.[0] || '';
+    const gsm = description.match(/\bGSM\s*\d{2,4}\b/i)?.[0] || '';
+    const board = [ply, flute, gsm].filter(Boolean).join(', ');
+    const print = description.match(/\b(?:\d+\s*colou?rs?|no\s+print|flexo|offset|varnish|lamination)\b[^.;·]{0,24}/i)?.[0]?.trim() || '';
+    return {
+      itemCode: '', description,
+      size: sheetSize ? `${sheetSize[1]} × ${sheetSize[2]} mm` : '',
+      board, print, quantity, rate, amount
+    };
+  }).filter(item => item.description);
 }
 
 function openDocumentStore() {
