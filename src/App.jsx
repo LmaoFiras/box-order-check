@@ -48,6 +48,22 @@ const itemFields = [
 const productFields = itemFields.filter(([key]) => key !== 'itemCode');
 const jobFields = productFields.filter(([key]) => !['rate', 'amount'].includes(key));
 const comparedFields = jobFields;
+const jobHeaderFields = [
+  ['customerName', 'Customer on job card'], ['jobNo', 'Job number'], ['lpoNumber', 'LPO number on job card'],
+  ['lpoDate', 'LPO date'], ['jobDate', 'Job card date'],
+  ['location', 'Production / delivery location'], ['deliveryDate', 'Delivery date']
+];
+const jobProductionFields = [
+  ['boxLength', 'Box length (OD mm)'], ['boxWidth', 'Box width (OD mm)'], ['boxHeight', 'Box height (OD mm)'],
+  ['sheetWidth', 'Sheet width (mm)'], ['sheetLength', 'Sheet length (mm)'],
+  ['score1', 'Scoring size 1 (mm)'], ['score2', 'Scoring size 2 (mm)'], ['score3', 'Scoring size 3 (mm)'],
+  ['paperColor', 'Paper color'], ['flute', 'Flute'], ['ply', 'Ply'], ['paperCombination', 'Paper combination'],
+  ['joint', 'Joint'], ['printing', 'Printing'], ['colorCount', 'Number of colours'], ['deliveryMode', 'Delivery mode'],
+  ['finishedQuantity', 'Finished quantity'], ['startingTime', 'Starting time'], ['endingTime', 'Ending time'], ['currentPrice', 'Current price']
+];
+const jobProductFields = jobFields.filter(([key]) => !['size'].includes(key));
+const blankJobDetails = () => Object.fromEntries(jobHeaderFields.map(([key]) => [key, '']));
+const blankJobSpecs = () => Object.fromEntries(jobProductionFields.map(([key]) => [key, '']));
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
 const newLineId = () => globalThis.crypto?.randomUUID?.() || `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -55,7 +71,7 @@ const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
-  return { lineId: newLineId(), po: { ...blank }, job: { ...blank }, additionalDescriptionEnabled: false, additionalDescriptionBy: 'customer', additionalDescription: '' };
+  return { lineId: newLineId(), po: { ...blank }, job: { ...blank, ...blankJobSpecs() }, additionalDescriptionEnabled: false, additionalDescriptionBy: 'customer', additionalDescription: '' };
 }
 
 function orderLineItems(order) {
@@ -348,7 +364,165 @@ function suggestFieldsFromText(text) {
   return { fields: { size: dimensions, board, quantity, delivery }, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
 }
 
+async function readSpreadsheet(file) {
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (extension === 'csv') {
+    const text = await file.text();
+    const rows = text.split(/\r?\n/).map(line => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(cell => cell.replace(/^"|"$/g, '').replace(/""/g, '"')));
+    return rows.map(row => row.join(' | ')).join('\n');
+  }
+  if (extension !== 'xlsx' && extension !== 'xlsm') throw new Error('For Excel job cards, upload an .xlsx file or save the sheet as CSV.');
+  const buffer = await file.arrayBuffer();
+  const view = new DataView(buffer);
+  let end = -1;
+  for (let offset = Math.max(0, buffer.byteLength - 65557); offset <= buffer.byteLength - 22; offset++) {
+    if (view.getUint32(offset, true) === 0x06054b50) end = offset;
+  }
+  if (end < 0) throw new Error('This Excel workbook could not be opened. Save it as .xlsx and try again.');
+  const entryCount = view.getUint16(end + 10, true);
+  let directoryOffset = view.getUint32(end + 16, true);
+  const entries = new Map();
+  for (let index = 0; index < entryCount; index++) {
+    if (view.getUint32(directoryOffset, true) !== 0x02014b50) break;
+    const method = view.getUint16(directoryOffset + 10, true);
+    const compressedSize = view.getUint32(directoryOffset + 20, true);
+    const nameLength = view.getUint16(directoryOffset + 28, true);
+    const extraLength = view.getUint16(directoryOffset + 30, true);
+    const commentLength = view.getUint16(directoryOffset + 32, true);
+    const localOffset = view.getUint32(directoryOffset + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(buffer, directoryOffset + 46, nameLength));
+    entries.set(name, { method, compressedSize, localOffset });
+    directoryOffset += 46 + nameLength + extraLength + commentLength;
+  }
+  async function readEntry(name) {
+    const entry = entries.get(name);
+    if (!entry) return '';
+    const localNameLength = view.getUint16(entry.localOffset + 26, true);
+    const localExtraLength = view.getUint16(entry.localOffset + 28, true);
+    const start = entry.localOffset + 30 + localNameLength + localExtraLength;
+    const bytes = new Uint8Array(buffer, start, entry.compressedSize);
+    if (entry.method === 0) return new TextDecoder().decode(bytes);
+    if (entry.method !== 8 || !globalThis.DecompressionStream) throw new Error('This workbook compression format is not supported. Save it as a standard .xlsx workbook.');
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+  }
+  const sharedXml = await readEntry('xl/sharedStrings.xml');
+  const shared = sharedXml ? Array.from(new DOMParser().parseFromString(sharedXml, 'application/xml').getElementsByTagName('si'), si => Array.from(si.getElementsByTagName('t'), node => node.textContent || '').join('')) : [];
+  const sheetName = [...entries.keys()].find(name => /^xl\/worksheets\/sheet\d+\.xml$/.test(name));
+  if (!sheetName) throw new Error('No worksheet was found in this workbook.');
+  const sheet = new DOMParser().parseFromString(await readEntry(sheetName), 'application/xml');
+  const rows = new Map();
+  for (const cell of sheet.getElementsByTagName('c')) {
+    const ref = cell.getAttribute('r') || '';
+    const letters = ref.match(/^[A-Z]+/i)?.[0] || '';
+    const rowNumber = Number(ref.match(/\d+/)?.[0] || 1);
+    let column = 0;
+    for (const letter of letters) column = column * 26 + letter.toUpperCase().charCodeAt(0) - 64;
+    column--;
+    const type = cell.getAttribute('t');
+    const raw = cell.getElementsByTagName('v')[0]?.textContent || '';
+    const value = type === 's' ? shared[Number(raw)] || '' : type === 'inlineStr' ? Array.from(cell.getElementsByTagName('t'), node => node.textContent || '').join('') : raw;
+    if (!rows.has(rowNumber)) rows.set(rowNumber, []);
+    rows.get(rowNumber)[column] = value;
+  }
+  return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, row]) => row.map(value => String(value ?? '').trim()).join(' | ')).join('\n');
+}
+
+function parseJobOrderText(text) {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const isLabel = value => /^(?:customer(?:\s+name)?|job\s*(?:no|number)|lpo\s*(?:no|number|date)|purchase\s+order\s*(?:no|number)|job\s+date|date|location|delivery\s+date|description|quantity|qty|length|width|height|od\s*size|box\s*size|sheet\s*size|scoring\s*size|brown|white|flute|ply|paper\s*comb(?:ination)?|join|joint|printing|no\.?\s*of\s*colours?|number\s+of\s+colours?|delivery\s+mode|finished\s+qty|starting\s+time|ending\s+time|current\s+price)\s*:?[\s]*$/i.test(value.trim());
+  const findValue = labels => {
+    const labelPattern = new RegExp(`^(?:${labels.join('|')})$`, 'i');
+    const inlinePattern = new RegExp(`^((?:${labels.join('|')}))\\s*[:=-]\\s*(.+)$`, 'i');
+    for (let index = 0; index < lines.length; index++) {
+      const cells = lines[index].split('|').map(part => part.trim());
+      for (let cellIndex = 0; cellIndex < cells.length; cellIndex++) {
+        const cell = cells[cellIndex];
+        const inline = cell.match(inlinePattern)?.[2]?.trim();
+        if (inline && !isLabel(inline)) return inline;
+        if (!labelPattern.test(cell.replace(/\s*[:=-]\s*$/, '').trim())) continue;
+        const nextCell = cells.slice(cellIndex + 1).find(value => value && !isLabel(value));
+        if (nextCell) return nextCell;
+        const nextRow = lines[index + 1]?.split('|').map(part => part.trim()) || [];
+        const nextRowValue = nextRow[cellIndex];
+        if (nextRowValue && !isLabel(nextRowValue)) return nextRowValue;
+      }
+    }
+    return '';
+  };
+  const header = {
+    customerName: findValue(['customer\\s+name', 'customer']),
+    jobNo: findValue(['job\\s*(?:no|number)']),
+    lpoNumber: findValue(['lpo\\s*(?:no|number)', 'purchase\\s+order\\s*(?:no|number)']),
+    lpoDate: findValue(['lpo\\s+date']),
+    jobDate: findValue(['job\\s+date', '(?<!lpo\\s)date']),
+    location: findValue(['location']),
+    deliveryDate: findValue(['delivery\\s+date'])
+  };
+  const line = {
+    description: findValue(['description']),
+    quantity: findValue(['quantity', 'qty']),
+    boxLength: findValue(['length']), boxWidth: findValue(['width']), boxHeight: findValue(['height']),
+    sheetWidth: '', sheetLength: '', score1: '', score2: '', score3: '',
+    paperColor: findValue(['paper\\s+color', 'brown\\s*\\/\\s*white']),
+    flute: findValue(['flute']), ply: findValue(['ply']), paperCombination: findValue(['paper\\s+comb(?:ination)?']),
+    joint: findValue(['join', 'joint']), printing: findValue(['printing']), colorCount: findValue(['no\\.?\\s+of\\s+colours?', 'number\\s+of\\s+colours?']),
+    deliveryMode: findValue(['delivery\\s+mode']), finishedQuantity: findValue(['finished\\s+qty']),
+    startingTime: findValue(['starting\\s+time']), endingTime: findValue(['ending\\s+time']), currentPrice: findValue(['current\\s+price'])
+  };
+  const od = findValue(['od\\s+size', 'box\\s+size']);
+  if (od) {
+    line.size = od;
+    const numbers = od.match(/\d+(?:\.\d+)?/g) || [];
+    [line.boxLength, line.boxWidth, line.boxHeight] = numbers;
+  }
+  const scoring = lines.find(lineText => /scoring\s+size/i.test(lineText));
+  const scoringIndex = scoring ? lines.indexOf(scoring) : -1;
+  if (scoringIndex >= 0 && lines[scoringIndex + 1]) {
+    const numbers = lines[scoringIndex + 1].match(/\d+(?:\.\d+)?/g) || [];
+    [line.score1, line.score2, line.score3] = numbers;
+  }
+  const colorHeaderIndex = lines.findIndex(lineText => /\bbrown\b/i.test(lineText) && /\bwhite\b/i.test(lineText));
+  if (colorHeaderIndex >= 0 && lines[colorHeaderIndex + 1]) {
+    const headers = lines[colorHeaderIndex].split('|').map(value => value.trim().toLowerCase());
+    const values = lines[colorHeaderIndex + 1].split('|').map(value => value.trim());
+    const brownIndex = headers.findIndex(value => value === 'brown');
+    const whiteIndex = headers.findIndex(value => value === 'white');
+    const brownSelected = brownIndex >= 0 && /(?:✓|✔|☑|\byes\b|\btrue\b|^x$)/i.test(values[brownIndex] || '');
+    const whiteSelected = whiteIndex >= 0 && /(?:✓|✔|☑|\byes\b|\btrue\b|^x$)/i.test(values[whiteIndex] || '');
+    if (brownSelected && whiteSelected) line.paperColor = 'Brown / White';
+    else if (brownSelected) line.paperColor = 'Brown';
+    else if (whiteSelected) line.paperColor = 'White';
+  }
+  const pinLine = lines.findIndex(lineText => /\bpin\b/i.test(lineText));
+  if (pinLine >= 0) {
+    const pinCells = lines[pinLine].split('|').map(value => value.trim());
+    const pinIndex = pinCells.findIndex(value => /^pin$/i.test(value));
+    const pinMarked = pinIndex >= 0 && /(?:✓|✔|☑|\byes\b|\btrue\b|^x$)/i.test(pinCells[pinIndex + 1] || '');
+    if (pinMarked) line.joint = 'Pin';
+  }
+  const sheet = findValue(['sheet\\s+size']);
+  if (sheet) {
+    const numbers = sheet.match(/\d+(?:\.\d+)?/g) || [];
+    [line.sheetWidth, line.sheetLength] = numbers;
+  }
+  const boardParts = [line.paperCombination, line.flute && `${line.flute} flute`, line.ply && `${line.ply} ply`].filter(Boolean);
+  if (boardParts.length) line.board = boardParts.join(', ');
+  const dimensions = [line.boxLength, line.boxWidth, line.boxHeight].filter(Boolean);
+  if (!line.size && dimensions.length === 3) line.size = dimensions.join(' × ') + ' mm';
+  return { header, line };
+}
+
 async function readDocument(file, onProgress) {
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (['xlsx', 'xlsm', 'csv'].includes(extension)) {
+    const text = await readSpreadsheet(file);
+    const extracted = parseJobOrderText(text);
+    const lineItems = extracted.line.description || extracted.line.size || extracted.line.quantity
+      ? [{ itemCode: '', ...extracted.line }]
+      : [];
+    return { text, method: 'Excel worksheet', confidence: null, lineItems, jobOrderDetails: extracted.header };
+  }
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   if (!isPdf && !file.type.startsWith('image/')) throw new Error('Choose a PDF or image file.');
   let pages = [];
@@ -414,6 +588,7 @@ export default function App() {
   const [recognizedText, setRecognizedText] = useState({});
   const [documentQuality, setDocumentQuality] = useState({});
   const [lineItems, setLineItems] = useState(() => [emptyLineItem()]);
+  const [jobOrderDetails, setJobOrderDetails] = useState(blankJobDetails);
   const [orderTotals, setOrderTotals] = useState({ totalValue: '', tax: '', netTotal: '' });
   const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
   useEffect(() => { window.localStorage.setItem('boxline.orders', JSON.stringify(orders)); }, [orders]);
@@ -466,7 +641,14 @@ export default function App() {
         }
       });
       const suggestions = suggestFieldsFromText(result.text);
+      const extractedJob = prefix === 'job' ? result.jobOrderDetails ? { header: result.jobOrderDetails, line: {} } : parseJobOrderText(result.text) : null;
+      if (extractedJob) {
+        setJobOrderDetails(current => Object.fromEntries(jobHeaderFields.map(([key]) => [key, current[key] || extractedJob.header[key] || ''])));
+      }
       if (result.lineItems?.length) suggestions.lineItems = result.lineItems;
+      if (prefix === 'job' && extractedJob && Object.values(extractedJob.line).some(Boolean)) {
+        suggestions.lineItems = suggestions.lineItems.length ? suggestions.lineItems.map(item => ({ ...extractedJob.line, ...item })) : [{ ...extractedJob.line }];
+      }
       setDocumentQuality(current => ({ ...current, [prefix]: { method: result.method, confidence: result.confidence } }));
       let count = 0;
       if (suggestions.lineItems.length) {
@@ -502,7 +684,7 @@ export default function App() {
       const suggestionText = suggestions.lineItems.length ? `${count} product lines suggested` : result.method.includes('OCR') ? 'no reliable product lines detected; enter and review them manually' : `${count} fields suggested`;
       setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${suggestionText}. Review before saving.` }));
     } catch (error) {
-      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · Could not read this file. Enter its details manually.` }));
+      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${error.message || 'Could not read this file. Enter its details manually.'}` }));
     }
   }
 
@@ -545,6 +727,9 @@ export default function App() {
         completenessWarnings.push(`Line ${index + 1}: last-minute description from the ${source} needs review before production.`);
       }
     });
+    if (jobOrderDetails.customerName && values.customer && normalizeValue(jobOrderDetails.customerName) !== normalizeValue(values.customer)) {
+      itemDifferences.push(`Customer on the job card differs from the purchase order (${jobOrderDetails.customerName} vs ${values.customer}).`);
+    }
     const totalValue = orderTotals.totalValue.trim() || (calculatedSubtotal ? calculatedSubtotal.toFixed(2) : '');
     const tax = orderTotals.tax.trim();
     const calculatedNetTotal = totalValue && tax ? (numericValue(totalValue) + numericValue(tax)).toFixed(2) : '';
@@ -588,6 +773,7 @@ export default function App() {
     }
     const newOrder = {
       id, customer: values.customer.trim(), supplier: values.supplier.trim(), product: lineItems.length === 1 ? lineItems[0].po.description || lineItems[0].po.itemCode : `${lineItems.length} product lines`,
+      jobOrderDetails: { ...jobOrderDetails },
       due: values.due.trim(), companyContact: values.companyContact.trim(), companyTrn: values.companyTrn.trim(), supplierTrn: values.supplierTrn.trim(), paymentDays: values.paymentDays.trim(), deliveryAddress: values.deliveryAddress.trim(), salesperson: values.salesperson.trim(),
       totalValue, tax, netTotal,
       status: issues.length ? 'Needs review' : 'Approved', risk: itemDifferences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
@@ -604,12 +790,21 @@ export default function App() {
     setRecognizedText({});
     setDocumentQuality({});
     setLineItems([emptyLineItem()]);
+    setJobOrderDetails(blankJobDetails());
     setOrderTotals({ totalValue: '', tax: '', netTotal: '' });
     form.reset();
   }
 
   function updateLineItem(index, side, key, value) {
-    setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [side]: { ...line[side], [key]: value } } : line));
+    setLineItems(current => current.map((line, lineIndex) => {
+      if (lineIndex !== index) return line;
+      const updated = { ...line[side], [key]: value };
+      if (side === 'job' && ['boxLength', 'boxWidth', 'boxHeight'].includes(key)) {
+        const dimensions = [updated.boxLength, updated.boxWidth, updated.boxHeight];
+        if (dimensions.every(Boolean)) updated.size = `${dimensions.join(' × ')} mm`;
+      }
+      return { ...line, [side]: updated };
+    }));
   }
 
   function updateLineNote(index, key, value) {
@@ -693,6 +888,7 @@ export default function App() {
                       return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
                     })}
                   </div>
+                  {jobProductionFields.some(([key]) => line.job[key]) && <div className="job-production-summary">{jobProductionFields.filter(([key]) => line.job[key]).map(([key, label]) => <div key={key}><span>{label}</span><b>{line.job[key]}</b></div>)}</div>}
                   {line.additionalDescriptionEnabled && line.additionalDescription?.trim() && <div className="line-additional-description"><b>Last-minute description · {line.additionalDescriptionBy === 'supplier' ? 'Supplier' : 'Customer'}</b><p>{line.additionalDescription}</p></div>}
                 </section>;
                 })}
@@ -704,6 +900,7 @@ export default function App() {
                 <div><span>Supplier TRN</span><b>{selected.supplierTrn || '—'}</b></div>
                 <div className="net-total"><span>Net total</span><b>{selected.netTotal || '—'}</b></div>
               </div>
+              {selected.jobOrderDetails && Object.values(selected.jobOrderDetails).some(Boolean) && <section className="job-header-summary"><h3>Job card information</h3><div>{jobHeaderFields.filter(([key]) => selected.jobOrderDetails[key]).map(([key, label]) => <div key={key}><span>{label}</span><b>{selected.jobOrderDetails[key]}</b></div>)}</div></section>}
               <div className="order-contact-summary"><div><span>Delivery address</span><b>{selected.deliveryAddress || '—'}</b></div><div><span>Salesperson</span><b>{selected.salesperson || '—'}</b></div></div>
               <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
@@ -730,16 +927,20 @@ export default function App() {
               <label>Salesperson<input name="salesperson" placeholder="Person who received this order" /></label>
             </div>
             <div className="upload-pair two-upload-cards">
-              {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","PDF or photo"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
-                <div className="upload-card-heading"><div><b>{title}</b><small>{hint}</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept="application/pdf,image/*" onChange={event => handleDocumentUpload(prefix,event)} /></div>
+              {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","Excel, PDF, or photo"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
+                <div className="upload-card-heading"><div><b>{title}</b><small>{hint}</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept={prefix === 'job' ? 'application/pdf,image/*,.xlsx,.xlsm,.csv' : 'application/pdf,image/*'} onChange={event => handleDocumentUpload(prefix,event)} /></div>
                 <div className="upload-status">{readStatus[prefix] || sourceFiles[prefix]?.name || 'No file selected'}</div>
                 {recognizedText[prefix] && <details className="read-preview"><summary>Review text read from this file</summary><pre>{recognizedText[prefix].slice(0,1800)}</pre></details>}
               </section>)}
             </div>
+            <section className="job-header-editor">
+              <div className="job-section-heading"><div><h3>Job card information</h3><p>Capture the header details from the factory job card. Imported values stay editable for review.</p></div></div>
+              <div className="job-header-fields">{jobHeaderFields.map(([key,label]) => <label key={key}>{label}<input value={jobOrderDetails[key] || ''} onChange={event => setJobOrderDetails(current => ({ ...current, [key]: event.target.value }))} placeholder={label} /></label>)}</div>
+            </section>
             <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. Job-card details and artwork are attached to the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
             <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
               <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div>
-              <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? productFields : jobFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
+              <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? productFields : jobProductFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div>{side === 'job' && <><h5 className="job-subheading">Production specifications</h5><div className="line-item-fields job-spec-fields">{jobProductionFields.map(([key,label]) => <label key={key}>{label}{key === 'paperColor' ? <select value={line.job[key] || ''} onChange={event => updateLineItem(index,'job',key,event.target.value)}><option value="">Select</option><option>Brown</option><option>White</option><option>Brown / White</option></select> : key === 'joint' ? <select value={line.job[key] || ''} onChange={event => updateLineItem(index,'job',key,event.target.value)}><option value="">Select</option><option>Glue</option><option>Pin</option></select> : <input value={line.job[key] || ''} onChange={event => updateLineItem(index, 'job', key, event.target.value)} placeholder={label} />}</label>)}</div></>}</div>)}</div>
               <div className="line-note-toggle"><label><input type="checkbox" checked={Boolean(line.additionalDescriptionEnabled)} onChange={event => updateLineNote(index,'additionalDescriptionEnabled',event.target.checked)} /><span>Add a last-minute description</span></label></div>
               {line.additionalDescriptionEnabled && <div className="line-note-fields"><label>Provided by<select value={line.additionalDescriptionBy || 'customer'} onChange={event => updateLineNote(index,'additionalDescriptionBy',event.target.value)}><option value="customer">Customer / buyer</option><option value="supplier">Supplier / our company</option></select></label><label>Additional description<textarea value={line.additionalDescription || ''} onChange={event => updateLineNote(index,'additionalDescription',event.target.value)} placeholder="Enter the extra product instructions or details" rows={3} /></label></div>}
               <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's design file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
