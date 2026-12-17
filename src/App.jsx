@@ -143,6 +143,8 @@ function suggestFieldsFromText(text) {
   const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
   const datePattern = '(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4})';
   const delivery = flat.match(new RegExp(`(?:delivery|due|ship|required by)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
+  const deliveryAddress = flat.match(/\bDelivery\s*[:|]*\s*(.+?)(?:\s+Delivery\s+Date\b|\s+Mode\s+of\b|\s+Payment\s+Terms\b|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
+  const salesperson = flat.match(/\b(?:salesperson|sales person|sales rep|sales representative|account manager)\s*[:|=-]*\s*([A-Z][A-Z .'-]{2,50})/i)?.[1]?.trim() || '';
   const orderId = flat.match(/\bPur\.?\s*Ord\.?\s*No\.?[\s:|]*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || flat.match(/\b(?:purchase\s*order\s*(?:no\.?|number|#)|po\s*(?:no\.?|number|#))\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || '';
   const headerLines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const buyerCompany = (headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').replace(/[|:]/g, '').trim();
@@ -158,7 +160,7 @@ function suggestFieldsFromText(text) {
   const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,60})/i)?.[1]?.trim() || buyerCompany;
   const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
   const lineItems = parsePurchaseOrderItems(headerLines);
-  return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, totalValue, tax, netTotal, product, lineItems };
+  return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
 }
 
 async function readDocument(file, onProgress) {
@@ -233,7 +235,7 @@ export default function App() {
   const selected = orders.find(order => order.id === selectedId) || orders[0];
   const visibleOrders = useMemo(() => orders.filter(order => {
     const matchesFilter = filter === 'All orders' || (filter === 'Needs review' ? order.status === 'Needs review' : order.status === filter);
-    const text = (order.id + order.customer + order.supplier + order.product + order.companyContact).toLowerCase();
+    const text = (order.id + order.customer + order.supplier + order.product + order.companyContact + order.deliveryAddress + order.salesperson).toLowerCase();
     return matchesFilter && text.includes(query.toLowerCase());
   }), [orders, filter, query]);
 
@@ -300,7 +302,7 @@ export default function App() {
         }
       }
       if (prefix === 'po') {
-        for (const [name, value] of [['orderId', suggestions.orderId], ['customer', suggestions.customer], ['supplier', suggestions.supplier], ['companyContact', suggestions.companyContact], ['companyTrn', suggestions.companyTrn], ['supplierTrn', suggestions.supplierTrn], ['paymentDays', suggestions.paymentDays], ['due', suggestions.fields.delivery]]) {
+        for (const [name, value] of [['orderId', suggestions.orderId], ['customer', suggestions.customer], ['supplier', suggestions.supplier], ['companyContact', suggestions.companyContact], ['companyTrn', suggestions.companyTrn], ['supplierTrn', suggestions.supplierTrn], ['paymentDays', suggestions.paymentDays], ['deliveryAddress', suggestions.deliveryAddress], ['salesperson', suggestions.salesperson], ['due', suggestions.fields.delivery]]) {
           const input = document.querySelector(`[name="${name}"]`);
           if (input && value && !input.value) input.value = value;
         }
@@ -399,7 +401,7 @@ export default function App() {
     }
     const newOrder = {
       id, customer: values.customer.trim(), supplier: values.supplier.trim(), product: lineItems.length === 1 ? lineItems[0].po.description || lineItems[0].po.itemCode : `${lineItems.length} product lines`,
-      due: values.due.trim(), companyContact: values.companyContact.trim(), companyTrn: values.companyTrn.trim(), supplierTrn: values.supplierTrn.trim(), paymentDays: values.paymentDays.trim(), sourceType: values.sourceType,
+      due: values.due.trim(), companyContact: values.companyContact.trim(), companyTrn: values.companyTrn.trim(), supplierTrn: values.supplierTrn.trim(), paymentDays: values.paymentDays.trim(), deliveryAddress: values.deliveryAddress.trim(), salesperson: values.salesperson.trim(),
       totalValue, tax, netTotal,
       status: issues.length ? 'Needs review' : 'Approved', risk: itemDifferences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
       lineItems: savedLineItems.map(line => ({ ...line, po: { ...line.po }, job: { ...line.job } })), issues
@@ -510,7 +512,8 @@ export default function App() {
                 <div><span>Supplier TRN</span><b>{selected.supplierTrn || '—'}</b></div>
                 <div className="net-total"><span>Net total</span><b>{selected.netTotal || '—'}</b></div>
               </div>
-              <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : selected.sourceType ? `${selected.sourceType} · no file attached` : 'Example order · sample documents only'}</small></div>
+              <div className="order-contact-summary"><div><span>Delivery address</span><b>{selected.deliveryAddress || '—'}</b></div><div><span>Salesperson</span><b>{selected.salesperson || '—'}</b></div></div>
+              <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
               <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
@@ -532,7 +535,8 @@ export default function App() {
               <label>Supplier TRN<input name="supplierTrn" placeholder="Supplier tax registration number" /></label>
               <label>Due date<input name="due" placeholder="e.g. 24 Dec 2026" required /></label>
               <label>Payment terms (days)<input name="paymentDays" type="number" min="0" placeholder="e.g. 90" /></label>
-              <label>Order received as<select name="sourceType"><option>Online document</option><option>Paper order</option></select></label>
+              <label>Delivery address<input name="deliveryAddress" placeholder="Delivery location / address" /></label>
+              <label>Salesperson<input name="salesperson" placeholder="Person who received this order" /></label>
             </div>
             <div className="upload-pair two-upload-cards">
               {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","PDF or photo"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
