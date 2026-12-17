@@ -50,3 +50,41 @@ body{font-size:14px}
 .return-button,.approve-button{font-size:10px;padding:9px 12px}
 .approved-label{font-size:11px}
 .page-footer{font-size:9px}
+
+/* Slightly larger desktop reading size */
+.workspace-label,.page-heading .eyebrow{font-size:11px}
+.nav-item{font-size:15px}
+.topbar .breadcrumbs{font-size:14px}
+.sync{font-size:12px}
+.page-heading h1{font-size:33px}
+.page-heading p{font-size:15px}
+.primary-button{font-size:14px}
+.stat-label{font-size:11px}
+.stat-card strong{font-size:30px}
+.stat-card small{font-size:12px}
+.panel-heading h2{font-size:18px}
+.panel-heading p,.detail-head p{font-size:13px}
+.filter-button,.tab{font-size:12px}
+.tab-badge{font-size:10px}
+.search input{font-size:13px}
+.order-id{font-size:11px}
+.risk-pill{font-size:10px}
+.order-row>strong{font-size:14px}
+.product{font-size:12px}
+.row-bottom,.queue-footer,.queue-footer button{font-size:11px}
+.detail-head h2{font-size:20px}
+.issue-banner b,.pass-banner b{font-size:13px}
+.issue-banner p,.pass-banner p{font-size:12px}
+.comparison-title h3{font-size:15px}
+.comparison-title p{font-size:12px}
+.auto-tag{font-size:9px}
+.compare-header{font-size:9px}
+.compare-row{font-size:11px}
+.compare-row em{font-size:9px}
+.source-note b,.source-note button{font-size:12px}
+.source-note small{font-size:11px}
+.reviewer b{font-size:11px}
+.reviewer small{font-size:10px}
+.return-button,.approve-button{font-size:11px}
+.approved-label{font-size:12px}
+.page-footer{font-size:10px}
