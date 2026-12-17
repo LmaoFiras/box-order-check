@@ -130,6 +130,8 @@ body{font-size:14px}
 .line-item-editor{border:1px solid #e4eae1;border-radius:8px;background:#fff;padding:12px}
 .line-item-editor-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#35443a;font-size:13px}
 .line-item-editor-title button{border:0;background:transparent;color:#a25348;font-size:11px;font-weight:600}
+.line-item-editor-actions{display:flex;align-items:center;gap:12px}
+.line-item-editor-title button.copy-po-button{border:1px solid #dce5d8;border-radius:5px;padding:7px 9px;color:#526b49;background:#f8faf6}
 .line-item-sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .line-item-side{background:#f9fbf7;border:1px solid #edf1eb;border-radius:6px;padding:10px}
 .line-item-side h4{font:700 12px Manrope,sans-serif;color:#51624f;margin:0 0 9px}
@@ -149,6 +151,8 @@ body{font-size:14px}
 .job-production-summary span,.job-header-summary span{font-size:10px;color:#78847b}
 .job-production-summary b,.job-header-summary b{font-size:11px;color:#35443a;overflow-wrap:anywhere}
 .job-header-summary>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}
+.print-job-button{border:1px solid #dce5d8;background:#fff;border-radius:6px;padding:9px 12px;color:#526b49;font-size:12px;font-weight:700;white-space:nowrap}
+.print-job-card{display:none}
 .modal-note{line-height:1.5}
 .line-comparisons{display:grid;gap:12px;margin-bottom:16px}
 .line-comparison{border:1px solid #e8ede6;border-radius:7px;overflow:hidden}
@@ -186,6 +190,26 @@ body{font-size:14px}
 .line-comparison-heading a{font-size:10px;color:#557b49;font-weight:700;text-decoration:none;white-space:nowrap}
 .line-comparison-heading a:hover{text-decoration:underline}
 @media(max-width:1050px){.three-upload-cards,.two-upload-cards{grid-template-columns:1fr}.line-item-sides{grid-template-columns:1fr}.line-item-fields,.job-header-fields,.job-production-summary,.job-header-summary>div{grid-template-columns:repeat(2,minmax(0,1fr))}.line-item-editor-heading{align-items:flex-start;flex-direction:column}}
+@media print{
+  @page{size:A4 portrait;margin:12mm}
+  body{background:#fff!important}
+  body *{visibility:hidden!important}
+  .print-job-card,.print-job-card *{visibility:visible!important}
+  .print-job-card{display:block!important;position:fixed;inset:0 auto auto 0;width:100%;padding:0;color:#111;background:#fff;font:10pt Arial,sans-serif}
+  .print-job-card header{text-align:center;border-bottom:1px solid #444;padding-bottom:8px}
+  .print-job-card header h1{font-size:18pt;margin:0 0 3px}
+  .print-job-card header p{margin:0 0 6px}
+  .print-job-card header h2{font-size:15pt;margin:5px 0 0;text-decoration:underline}
+  .print-job-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:12px 0}
+  .print-job-meta>div{display:grid;grid-template-columns:125px 1fr;gap:6px;border-bottom:1px solid #bbb;padding:3px 0}
+  .print-job-line{page-break-inside:avoid;margin:12px 0;border:1px solid #777;padding:8px}
+  .print-job-line h3{margin:0 0 6px;font-size:12pt}
+  .print-job-line table{width:100%;border-collapse:collapse}
+  .print-job-line th,.print-job-line td{border:1px solid #aaa;padding:5px;text-align:left;vertical-align:top}
+  .print-job-line th{width:28%;background:#f1f1f1}
+  .print-artwork{margin:7px 0 0}
+  .print-job-card footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:28px}
+}
 .line-note-toggle{margin-top:12px;padding:10px 12px;border:1px solid #e5eae3;border-radius:6px;background:#fbfcf9}
 .line-note-toggle label{display:flex!important;flex-direction:row!important;align-items:center;gap:9px;margin:0;color:#46554a!important;font-size:12px!important;font-weight:600}
 .line-note-toggle input[type=checkbox]{appearance:auto;width:17px!important;height:17px!important;margin:0;accent-color:#668d4d;flex:none}
