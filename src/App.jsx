@@ -9,29 +9,29 @@ const startingOrders = [
   {
     id: 'PO-4821', customer: 'Northstar Foods', product: 'Frozen meal carton',
     due: '18 Dec 2026', status: 'Needs review', risk: 'high', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '240 × 180 × 55 mm', board: 'E-flute, 3-ply', print: '4 colour + varnish', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
-    job: { size: '240 × 180 × 55 mm', board: 'E-flute, 5-ply', print: '4 colour + varnish', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
+    po: { size: '240 × 180 × 55 mm', board: 'E-flute, 3-ply', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
+    job: { size: '240 × 180 × 55 mm', board: 'E-flute, 5-ply', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
     issues: ['Board specification differs: PO says 3-ply; job card says 5-ply.']
   },
   {
     id: 'PO-4819', customer: 'Al Noor Pharmacy', product: 'Medicine shipper box',
     due: '19 Dec 2026', status: 'Needs review', risk: 'medium', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', print: '1 colour flexo', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
-    job: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', print: '1 colour flexo', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
+    po: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
+    job: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
     issues: ['Delivery date on the scanned PO is low confidence. Confirm against the original.']
   },
   {
     id: 'PO-4817', customer: 'Cedar Home', product: 'Retail shipping carton',
     due: '21 Dec 2026', status: 'Approved', risk: 'low', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', print: '2 colour flexo', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
-    job: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', print: '2 colour flexo', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
+    po: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
+    job: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
     issues: []
   },
   {
     id: 'PO-4812', customer: 'Gulf Garden', product: 'Produce tray',
     due: '23 Dec 2026', status: 'In production', risk: 'low', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', print: 'No print', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
-    job: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', print: 'No print', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
+    po: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
+    job: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
     issues: []
   }
 ];
@@ -41,7 +41,6 @@ const itemFields = [
   ['description', 'Description'],
   ['size', 'Dimensions'],
   ['board', 'Board / material'],
-  ['print', 'Printing'],
   ['quantity', 'Quantity'],
   ['rate', 'Rate / unit price'],
   ['amount', 'Line amount']
@@ -64,7 +63,7 @@ function orderLineItems(order) {
   const legacy = side => ({
     itemCode: '', description: order.product || '',
     size: order[side]?.size || '', board: order[side]?.board || '',
-    print: order[side]?.print || '', quantity: order[side]?.quantity || '',
+    quantity: order[side]?.quantity || '',
     rate: order[side]?.rate || '', amount: order[side]?.amount || ''
   });
   return [{ po: legacy('po'), job: legacy('job') }];
@@ -102,9 +101,7 @@ function parsePurchaseOrderItems(lines) {
     const description = amount ? text.slice(0, amount.index).trim() : text;
     const size = description.match(/\b\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?\s*mm\b/i)?.[0] || '';
     const board = description.match(/\b\d+\s*[- ]?ply\b/i)?.[0] || '';
-    const printText = amount ? text.slice(amount.index + amount[0].length) : text;
-    const print = printText.trim();
-    return { itemCode: item.itemCode, description, size, board, print, quantity, rate: amount?.[3] || '', amount: amount?.[4] || '' };
+    return { itemCode: item.itemCode, description, size, board, quantity, rate: amount?.[3] || '', amount: amount?.[4] || '' };
   }).filter(item => item.description && item.quantity && item.rate && item.amount);
   return structuredItems.length ? structuredItems : parseScannedProductLines(lines);
 }
@@ -144,11 +141,10 @@ function parseScannedProductLines(lines) {
     const flute = description.match(/\b[A-Z]{1,2}\s*[- ]?flute\b/i)?.[0] || '';
     const gsm = description.match(/\bGSM\s*\d{2,4}\b/i)?.[0] || '';
     const board = [ply, flute, gsm].filter(Boolean).join(', ');
-    const print = description.match(/\b(?:\d+\s*colou?rs?|no\s+print|flexo|offset|varnish|lamination)\b[^.;·]{0,24}/i)?.[0]?.trim() || '';
     return {
       itemCode: '', description,
       size: sheetSize ? `${sheetSize[1]} × ${sheetSize[2]} mm` : '',
-      board, print, quantity, rate, amount
+      board, quantity, rate, amount
     };
   }).filter(item => item.description);
 }
@@ -185,7 +181,6 @@ function suggestFieldsFromText(text) {
   const flat = text.replace(/\s+/g, ' ').trim();
   const dimensions = flat.match(/\b\d+(?:[.,]\d+)?\s*(?:mm|cm)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm)?\b/i)?.[0] || '';
   const board = flat.match(/\b(?:[A-Z]{1,3}[- ]?flute(?:\s*[,;/]?\s*\d+\s*[- ]?ply)?|\d+\s*[- ]?ply)\b/i)?.[0]?.trim() || flat.match(/\b(?:board|material|paper)\s*[:=-]\s*([^.;]{3,40})/i)?.[1]?.trim() || '';
-  const print = flat.match(/\b(?:print(?:ing)?\s*[:=-]\s*)?\d+\s*colou?r(?:s)?(?:\s*(?:\+|and)\s*(?:varnish|lamination|coating))?(?:\s+(?:flexo|offset))?/i)?.[0]?.trim() || flat.match(/\b(?:printing|print)\s*[:=-]\s*([^.;]{2,30})/i)?.[1]?.trim() || '';
   const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
   const datePattern = '(?:\\b(?:0?[1-9]|[12]\\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:\\d{2}|\\d{4})\\b|\\b\\d{4}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])\\b|\\b(?:0?[1-9]|[12]\\d|3[01])\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4}\\b)';
   const delivery = flat.match(new RegExp(`(?:delivery\\s+date|due\\s+date|due\\s+on|required\\s+by|dated|delivery|due|ship)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
@@ -218,7 +213,7 @@ function suggestFieldsFromText(text) {
   const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,60})/i)?.[1]?.trim() || buyerCompany;
   const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
   const lineItems = parsePurchaseOrderItems(headerLines);
-  return { fields: { size: dimensions, board, print, quantity, delivery }, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
+  return { fields: { size: dimensions, board, quantity, delivery }, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
 }
 
 async function readDocument(file, onProgress) {
@@ -353,7 +348,7 @@ export default function App() {
         });
         count = suggestions.lineItems.length;
       } else {
-        const inputMappings = [['size', suggestions.fields.size], ['board', suggestions.fields.board], ['print', suggestions.fields.print], ['quantity', suggestions.fields.quantity]];
+        const inputMappings = [['size', suggestions.fields.size], ['board', suggestions.fields.board], ['quantity', suggestions.fields.quantity]];
         for (const [key, value] of inputMappings) {
           if (!value) continue;
           setLineItems(current => current.map((line, index) => index === 0 ? { ...line, [prefix]: { ...line[prefix], [key]: value } } : line));
@@ -615,7 +610,7 @@ export default function App() {
               <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? productFields : jobFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
               <div className="line-note-toggle"><label><input type="checkbox" checked={Boolean(line.additionalDescriptionEnabled)} onChange={event => updateLineNote(index,'additionalDescriptionEnabled',event.target.checked)} /><span>Add a last-minute description</span></label></div>
               {line.additionalDescriptionEnabled && <div className="line-note-fields"><label>Provided by<select value={line.additionalDescriptionBy || 'customer'} onChange={event => updateLineNote(index,'additionalDescriptionBy',event.target.value)}><option value="customer">Customer / buyer</option><option value="supplier">Supplier / our company</option></select></label><label>Additional description<textarea value={line.additionalDescription || ''} onChange={event => updateLineNote(index,'additionalDescription',event.target.value)} placeholder="Enter the extra product instructions or details" rows={3} /></label></div>}
-              <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's print file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
+              <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's design file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
             </section>)}</div>
             <div className="order-total-editor">
               <h3>Purchase order totals</h3>
@@ -625,7 +620,7 @@ export default function App() {
                 <label>Net total (calculated)<input value={orderTotals.totalValue && orderTotals.tax ? (numericValue(orderTotals.totalValue) + numericValue(orderTotals.tax)).toFixed(2) : orderTotals.netTotal} readOnly placeholder="Total value + tax" /></label>
               </div>
             </div>
-            <div className="modal-note">Each product line is checked separately. Attach the design for that specific line; it stays linked to the line when saved. Missing dimensions, board, print details, or quantity will be held for review.</div>
+            <div className="modal-note">Each product line is checked separately. Attach the design for that specific line; it stays linked to the line when saved. Missing dimensions, board details, or quantity will be held for review.</div>
             <div className="modal-actions"><button type="button" className="return-button" onClick={() => setIsAddOpen(false)}>Cancel</button><button type="submit" className="approve-button">Run checks and save <span>→</span></button></div>
           </form>
         </div>}
