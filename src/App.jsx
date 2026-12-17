@@ -141,13 +141,10 @@ function suggestFieldsFromText(text) {
   const board = flat.match(/\b(?:[A-Z]{1,3}[- ]?flute(?:\s*[,;/]?\s*\d+\s*[- ]?ply)?|\d+\s*[- ]?ply)\b/i)?.[0]?.trim() || flat.match(/\b(?:board|material|paper)\s*[:=-]\s*([^.;]{3,40})/i)?.[1]?.trim() || '';
   const print = flat.match(/\b(?:print(?:ing)?\s*[:=-]\s*)?\d+\s*colou?r(?:s)?(?:\s*(?:\+|and)\s*(?:varnish|lamination|coating))?(?:\s+(?:flexo|offset))?/i)?.[0]?.trim() || flat.match(/\b(?:printing|print)\s*[:=-]\s*([^.;]{2,30})/i)?.[1]?.trim() || '';
   const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
-  const datePattern = '(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4})';
-  const delivery = flat.match(new RegExp(`(?:delivery|due|ship|required by)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
-  const deliveryAddress = flat.match(/\bDelivery\s*[:|]*\s*(.+?)(?:\s+Delivery\s+Date\b|\s+Mode\s+of\b|\s+Payment\s+Terms\b|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
+  const datePattern = '(?:\\b(?:0?[1-9]|[12]\\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:\\d{2}|\\d{4})\\b|\\b\\d{4}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])\\b|\\b(?:0?[1-9]|[12]\\d|3[01])\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4}\\b)';
+  const delivery = flat.match(new RegExp(`(?:delivery\\s+date|due\\s+date|due\\s+on|required\\s+by|dated|delivery|due|ship)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
+  const deliveryAddress = flat.match(/\b(?:delivery\s+address|ship\s*to|deliver\s*to|destination)\s*[:|]*\s*([A-Z0-9][A-Z0-9 ,.\-/#]{1,80}?)(?=\s+(?:terms?\s+of\s+delivery|delivery\s+terms?|mode\s*\/\s*terms?|payment|dated|due\s+on|supplier|country|TRN|contact|$)|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
   const salesperson = flat.match(/\b(?:salesperson|sales person|sales rep|sales representative|account manager)\s*[:|=-]*\s*([A-Z][A-Z .'-]{2,50})/i)?.[1]?.trim() || '';
-  const labeledOrderId = flat.match(/\b(?:Pur\.?\s*Ord\.?\s*No\.?|Voucher\s*No\.?|LPO\s*(?:No\.?|#)?)\s*[\s:|#-]*([A-Z0-9][A-Z0-9/-]{1,24})/i)?.[1] || flat.match(/\b(?:purchase\s*order\s*(?:no\.?|number|#)|po\s*(?:no\.?|number|#))\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || '';
-  const headerReference = headerLinesForId(text);
-  const orderId = labeledOrderId || headerReference || '';
   const headerLines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const companyLinePattern = /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i;
   const buyerCompanyIndex = headerLines.findIndex(line => companyLinePattern.test(line) && !/supplier/i.test(line));
@@ -175,13 +172,7 @@ function suggestFieldsFromText(text) {
   const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,60})/i)?.[1]?.trim() || buyerCompany;
   const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
   const lineItems = parsePurchaseOrderItems(headerLines);
-  return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
-}
-
-function headerLinesForId(text) {
-  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 12);
-  const companyLine = lines.find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?)\b/i.test(line) && !/supplier/i.test(line));
-  return companyLine?.match(/\|\s*(\d{3,8})\s+\d{1,2}[-/.][A-Z0-9]{2,6}[-/.]\d{2,4}\b/i)?.[1] || '';
+  return { fields: { size: dimensions, board, print, quantity, delivery }, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
 }
 
 async function readDocument(file, onProgress) {
@@ -323,7 +314,7 @@ export default function App() {
         }
       }
       if (prefix === 'po') {
-        for (const [name, value] of [['orderId', suggestions.orderId], ['customer', suggestions.customer], ['supplier', suggestions.supplier], ['companyContact', suggestions.companyContact], ['companyTrn', suggestions.companyTrn], ['supplierTrn', suggestions.supplierTrn], ['paymentDays', suggestions.paymentDays], ['deliveryAddress', suggestions.deliveryAddress], ['salesperson', suggestions.salesperson], ['due', suggestions.fields.delivery]]) {
+        for (const [name, value] of [['customer', suggestions.customer], ['supplier', suggestions.supplier], ['companyContact', suggestions.companyContact], ['companyTrn', suggestions.companyTrn], ['supplierTrn', suggestions.supplierTrn], ['paymentDays', suggestions.paymentDays], ['deliveryAddress', suggestions.deliveryAddress], ['salesperson', suggestions.salesperson], ['due', suggestions.fields.delivery]]) {
           const input = document.querySelector(`[name="${name}"]`);
           if (input && value && !input.value) input.value = value;
         }
@@ -387,6 +378,8 @@ export default function App() {
     if (!values.paymentDays.trim()) completenessWarnings.push('Payment term duration is missing.');
     if (!values.companyContact.trim()) completenessWarnings.push('Company contact number is missing.');
     if (!values.companyTrn.trim()) completenessWarnings.push('Company TRN is missing.');
+    if (!values.deliveryAddress.trim()) completenessWarnings.push('Delivery address is missing. Confirm the destination on the purchase order.');
+    if (!values.salesperson.trim()) completenessWarnings.push('Salesperson is missing. Enter the person who received this order.');
     if (totalValue && calculatedSubtotal && Math.abs(numericValue(totalValue) - calculatedSubtotal) > 0.01) {
       itemDifferences.push('Order total value does not match the sum of the product line amounts.');
     }
@@ -397,11 +390,7 @@ export default function App() {
       .filter(([,quality]) => quality?.confidence != null && quality.confidence < 80)
       .map(([prefix,quality]) => `${prefix === 'po' ? 'Purchase order' : 'Job order'} OCR confidence is low (${quality.confidence}%). Check the source file.`);
     const issues = [...itemDifferences, ...completenessWarnings, ...qualityWarnings];
-    const id = values.orderId.trim();
-    if (orders.some(order => normalizeValue(order.id) === normalizeValue(id))) {
-      window.alert('That PO number is already in the order desk.');
-      return;
-    }
+    const id = `ORD-${Date.now().toString(36).toUpperCase()}`;
     const attachments = Object.fromEntries(['po','job'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
     const savedLineItems = lineItems.map((line, index) => {
       const file = lineArtworkFiles[line.lineId];
@@ -548,7 +537,6 @@ export default function App() {
           <form className="order-modal" onSubmit={createOrder}>
             <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2>Add purchase order</h2><p>Enter the customer order and job order details to compare them.</p></div><button className="modal-close" type="button" onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
             <div className="modal-meta-grid">
-              <label>PO number<input name="orderId" placeholder="e.g. PO-4822" required /></label>
               <label>Buyer / customer company<input name="customer" placeholder="Company placing the order" required /></label>
               <label>Supplier / vendor<input name="supplier" placeholder="Company making the boxes" /></label>
               <label>Company contact number<input name="companyContact" placeholder="e.g. +971 4 2671777" /></label>
@@ -556,7 +544,7 @@ export default function App() {
               <label>Supplier TRN<input name="supplierTrn" placeholder="Supplier tax registration number" /></label>
               <label>Due date<input name="due" placeholder="e.g. 24 Dec 2026" required /></label>
               <label>Payment terms (days)<input name="paymentDays" type="number" min="0" placeholder="e.g. 90" /></label>
-              <label>Delivery address<input name="deliveryAddress" placeholder="Delivery location / address" /></label>
+              <label>Delivery address<input name="deliveryAddress" placeholder="Enter destination if not clearly shown on PO" /></label>
               <label>Salesperson<input name="salesperson" placeholder="Person who received this order" /></label>
             </div>
             <div className="upload-pair two-upload-cards">
