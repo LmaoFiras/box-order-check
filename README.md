@@ -2,9 +2,11 @@
 
 A desktop-friendly shared order intake and verification app for packaging-box production at two factories.
 
-## Current state
+## Current prototype
 
-The repository now contains the first frontend prototype: a sample order desk with a review queue, purchase-order versus job-order comparison, mismatch warnings, and approve/return interactions. The sample records are **demo data only**. The app does not yet store orders, process uploaded documents, or connect team members.
+The order desk shows example records and includes a working intake form. Enter the customer purchase order and the corresponding job order details; the app compares dimensions, board/material, printing, quantity, and delivery date. Any mismatch is flagged for review. Orders whose entered values match are marked approved.
+
+New entries are saved in the current browser's local storage. This prototype does not yet share data across users or devices, upload source documents, read PDFs/scans, or provide team sign-in. The displayed sample orders and factory/customer names are illustrative only.
 
 ## Run locally
 
@@ -15,20 +17,12 @@ npm install
 npm run dev
 ```
 
-## Product workflow
-
-1. Receive an online or paper purchase order and keep its source document attached.
-2. Extract order details and compare them with the job card.
-3. Hold missing, unreadable, or conflicting details for reviewer attention.
-4. Release clean or reviewed jobs to the assigned factory.
-5. Keep an audit trail of source documents, checks, corrections, and approvals.
-
 ## Planned build steps
 
-- Replace the sample records with persistent shared order records and team sign-in.
-- Add order intake and document attachments for PDFs, spreadsheets, and scans.
-- Define field comparisons and customer-specific checks from real purchase orders and job cards.
-- Add document extraction with a visible correction and exception-review path.
-- Pilot with one factory before using it for live production.
+- Add purchase-order and job-card file attachments for online and paper orders.
+- Add document reading with confidence flags and a correction/review path.
+- Configure the checks from actual order fields, customer rules, and rejection examples.
+- Replace browser-only storage with shared storage and team accounts for the two factories.
+- Pilot before using it to release live production jobs.
 
-Real order forms and examples of past rejection causes will be needed to configure the checks reliably.
+Real purchase orders and job cards will help us set the exact fields, accepted tolerances, and customer-specific checks.
