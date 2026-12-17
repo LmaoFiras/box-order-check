@@ -120,5 +120,29 @@ body{font-size:14px}
 .source-file-links a{font-size:10px;color:#587b4b;font-weight:700;text-decoration:none;white-space:nowrap}
 .source-file-links a:hover{text-decoration:underline}
 @media(max-width:760px){.upload-pair{grid-template-columns:1fr}.source-file-links{margin-left:0}}
+.order-modal{width:min(1180px,100%)}
+.three-upload-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.line-item-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:4px 0 12px}
+.line-item-editor-heading h3{font:700 16px Manrope,sans-serif;color:#314036;margin:0}
+.line-item-editor-heading p{font-size:12px;color:#78847b;margin:4px 0 0}
+.add-line-button{border:1px solid #dce5d8;background:#fff;border-radius:6px;padding:9px 12px;color:#536d49;font-size:12px;font-weight:700;white-space:nowrap}
+.line-item-editor-list{display:grid;gap:12px}
+.line-item-editor{border:1px solid #e4eae1;border-radius:8px;background:#fff;padding:12px}
+.line-item-editor-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#35443a;font-size:13px}
+.line-item-editor-title button{border:0;background:transparent;color:#a25348;font-size:11px;font-weight:600}
+.line-item-sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.line-item-side{background:#f9fbf7;border:1px solid #edf1eb;border-radius:6px;padding:10px}
+.line-item-side h4{font:700 12px Manrope,sans-serif;color:#51624f;margin:0 0 9px}
+.line-item-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.line-item-fields label{font-size:11px}
+.line-item-fields input{height:37px;font-size:12px;padding:0 9px}
+.modal-note{line-height:1.5}
+.line-comparisons{display:grid;gap:12px;margin-bottom:16px}
+.line-comparison{border:1px solid #e8ede6;border-radius:7px;overflow:hidden}
+.line-comparison-heading{display:flex;justify-content:space-between;gap:10px;padding:9px 11px;background:#f7f9f5;color:#4c5a4f;font-size:11px}
+.line-comparison-heading span{color:#78847b;white-space:nowrap}
+.line-comparison .compare-table{border:0;border-radius:0}
+.line-comparison .compare-row{min-height:35px}
+@media(max-width:1050px){.three-upload-cards{grid-template-columns:1fr}.line-item-sides{grid-template-columns:1fr}.line-item-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.line-item-editor-heading{align-items:flex-start;flex-direction:column}}
 
 
