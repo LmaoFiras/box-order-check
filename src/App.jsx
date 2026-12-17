@@ -36,15 +36,69 @@ const startingOrders = [
   }
 ];
 
-const fields = [
-  ['size', 'Box dimensions'],
+const itemFields = [
+  ['itemCode', 'Item code'],
+  ['description', 'Description'],
+  ['size', 'Dimensions'],
   ['board', 'Board / material'],
   ['print', 'Printing'],
-  ['quantity', 'Quantity'],
-  ['delivery', 'Delivery date']
+  ['quantity', 'Quantity']
 ];
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0';
+
+function emptyLineItem() {
+  const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
+  return { po: { ...blank }, job: { ...blank } };
+}
+
+function orderLineItems(order) {
+  if (order.lineItems?.length) return order.lineItems;
+  const legacy = side => ({
+    itemCode: '', description: order.product || '',
+    size: order[side]?.size || '', board: order[side]?.board || '',
+    print: order[side]?.print || '', quantity: order[side]?.quantity || ''
+  });
+  return [{ po: legacy('po'), job: legacy('job') }];
+}
+
+function pdfLayoutLines(page, items) {
+  const rows = [];
+  for (const item of items.filter(entry => entry.str?.trim())) {
+    const y = item.transform?.[5] || 0;
+    let row = rows.find(entry => Math.abs(entry.y - y) <= 2);
+    if (!row) { row = { y, items: [] }; rows.push(row); }
+    row.items.push({ x: item.transform?.[4] || 0, text: item.str.trim() });
+  }
+  return rows.sort((a, b) => b.y - a.y)
+    .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.text).join(' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+function parsePurchaseOrderItems(lines) {
+  const collected = [];
+  let inTable = false;
+  for (const line of lines) {
+    const match = line.match(/^\s*(\d{1,3})\s+([A-Z0-9][A-Z0-9/-]{2,})\s+(.+)$/i);
+    if (match) { collected.push({ serial: match[1], itemCode: match[2], text: match[3] }); inTable = true; }
+    else if (/^(?:total|discount|tax|net total|amount in words|delivery terms|remarks|note|prepared by|approved by|for\b)\b/i.test(line.trim())) inTable = false;
+    else if (inTable) {
+      collected[collected.length - 1].text += ` ${line}`;
+    }
+  }
+  return collected.map(item => {
+    const text = item.text.replace(/\s+/g, ' ').trim();
+    const amount = text.match(/\b(NOS|PCS?|UNITS?|BOXES?)\s+([\d,]+(?:\.\d+)?)\s+([\d,.]+)\s+[\d,.]+/i);
+    const quantity = amount?.[2] || '';
+    const description = amount ? text.slice(0, amount.index).trim() : text;
+    const size = description.match(/\b\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?\s*mm\b/i)?.[0] || '';
+    const board = description.match(/\b\d+\s*[- ]?ply\b/i)?.[0] || '';
+    const printText = amount ? text.slice(amount.index + amount[0].length) : text;
+    const printMatch = text.match(/\b(?:brown|white|kraft|printed|print(?:ing)?|flexo|offset|varnish|lamination|no print)\b/i);
+    const print = printText.trim() || (printMatch ? text.slice(printMatch.index).trim() : '');
+    return { itemCode: item.itemCode, description, size, board, print, quantity };
+  }).filter(item => item.itemCode || item.description);
+}
 
 function openDocumentStore() {
   return new Promise((resolve, reject) => {
@@ -82,10 +136,15 @@ function suggestFieldsFromText(text) {
   const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
   const datePattern = '(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4})';
   const delivery = flat.match(new RegExp(`(?:delivery|due|ship|required by)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
-  const orderId = flat.match(/\b(?:purchase\s*order|po\s*(?:no\.?|number|#)?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,18})/i)?.[1] || '';
-  const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,36})/i)?.[1]?.trim() || '';
+  const orderId = flat.match(/\bPur\.?\s*Ord\.?\s*No\.?[\s:|]*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || flat.match(/\b(?:purchase\s*order\s*(?:no\.?|number|#)|po\s*(?:no\.?|number|#))\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,24})/i)?.[1] || '';
+  const headerLines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const buyerCompany = (headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').replace(/[|:]/g, '').trim();
+  const supplierLine = headerLines.find(line => /supplier\s*name/i.test(line)) || '';
+  const supplier = supplierLine.replace(/^.*supplier\s*name\s*[:|]?\s*/i, '').replace(/[|:]/g, '').trim();
+  const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,60})/i)?.[1]?.trim() || buyerCompany;
   const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
-  return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, product };
+  const lineItems = parsePurchaseOrderItems(headerLines);
+  return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, buyerCompany, supplier, product, lineItems };
 }
 
 async function readDocument(file, onProgress) {
@@ -98,10 +157,11 @@ async function readDocument(file, onProgress) {
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      pages.push({ page, text: content.items.map(item => 'str' in item ? item.str : '').join(' ') });
+      const lines = pdfLayoutLines(page, content.items);
+      pages.push({ page, lines, text: lines.join('\n') });
     }
     const searchableText = pages.map(item => item.text).join('\n').trim();
-    if (searchableText.length >= 40) return { text: searchableText, method: 'PDF text', confidence: null };
+    if (searchableText.length >= 40) return { text: searchableText, method: 'PDF text', confidence: null, lineItems: parsePurchaseOrderItems(pages.flatMap(item => item.lines)) };
   }
   const worker = await createWorker('eng', 1, {
     langPath: OCR_LANGUAGE_PATH,
@@ -123,10 +183,12 @@ async function readDocument(file, onProgress) {
       const recognition = await worker.recognize(file);
       results.push({ text: recognition.data.text, confidence: recognition.data.confidence });
     }
+    const text = results.map(result => result.text).join('\n');
     return {
-      text: results.map(result => result.text).join('\n'),
+      text,
       method: isPdf ? 'Scanned PDF (OCR)' : 'Image scan (OCR)',
-      confidence: results.length ? Math.round(results.reduce((sum, result) => sum + result.confidence, 0) / results.length) : 0
+      confidence: results.length ? Math.round(results.reduce((sum, result) => sum + result.confidence, 0) / results.length) : 0,
+      lineItems: parsePurchaseOrderItems(text.split(/\r?\n/))
     };
   } finally {
     await worker.terminate();
@@ -145,10 +207,11 @@ export default function App() {
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [sourceFiles, setSourceFiles] = useState({ po: null, job: null });
+  const [sourceFiles, setSourceFiles] = useState({ po: null, job: null, artwork: null });
   const [readStatus, setReadStatus] = useState({});
   const [recognizedText, setRecognizedText] = useState({});
   const [documentQuality, setDocumentQuality] = useState({});
+  const [lineItems, setLineItems] = useState(() => [emptyLineItem()]);
   const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
   useEffect(() => { window.localStorage.setItem('boxline.orders', JSON.stringify(orders)); }, [orders]);
   const selected = orders.find(order => order.id === selectedId) || orders[0];
@@ -163,7 +226,7 @@ export default function App() {
     const urls = {};
     setStoredDocumentUrls({});
     async function loadUrls() {
-      for (const prefix of ['po', 'job']) {
+      for (const prefix of ['po', 'job', 'artwork']) {
         const attachment = selected.attachments?.[prefix];
         if (!attachment) continue;
         const stored = await loadDocument(attachment.id);
@@ -180,6 +243,10 @@ export default function App() {
     const file = event.currentTarget.files?.[0];
     if (!file) return;
     setSourceFiles(current => ({ ...current, [prefix]: file }));
+    if (prefix === 'artwork') {
+      setReadStatus(current => ({ ...current, artwork: `${file.name} · attached to this purchase order` }));
+      return;
+    }
     setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading document…` }));
     try {
       const result = await readDocument(file, (status, progress) => {
@@ -188,22 +255,36 @@ export default function App() {
         }
       });
       const suggestions = suggestFieldsFromText(result.text);
+      if (result.lineItems?.length) suggestions.lineItems = result.lineItems;
       setDocumentQuality(current => ({ ...current, [prefix]: { method: result.method, confidence: result.confidence } }));
       let count = 0;
-      for (const [key, value] of Object.entries(suggestions.fields)) {
-        if (!value) continue;
-        const input = document.querySelector(`[name="${prefix}_${key}"]`);
-        if (input) { input.value = value; count++; }
+      if (suggestions.lineItems.length) {
+        setLineItems(current => {
+          const size = Math.max(current.length, suggestions.lineItems.length);
+          return Array.from({ length: size }, (_, index) => {
+            const existing = current[index] || emptyLineItem();
+            const suggested = suggestions.lineItems[index];
+            return suggested ? { ...existing, [prefix]: { ...existing[prefix], ...suggested } } : existing;
+          });
+        });
+        count = suggestions.lineItems.length;
+      } else {
+        const inputMappings = [['size', suggestions.fields.size], ['board', suggestions.fields.board], ['print', suggestions.fields.print], ['quantity', suggestions.fields.quantity]];
+        for (const [key, value] of inputMappings) {
+          if (!value) continue;
+          setLineItems(current => current.map((line, index) => index === 0 ? { ...line, [prefix]: { ...line[prefix], [key]: value } } : line));
+        }
       }
       if (prefix === 'po') {
-        for (const [name, value] of [['orderId', suggestions.orderId], ['customer', suggestions.customer], ['product', suggestions.product], ['due', suggestions.fields.delivery]]) {
+        for (const [name, value] of [['orderId', suggestions.orderId], ['customer', suggestions.customer], ['supplier', suggestions.supplier], ['product', suggestions.product], ['due', suggestions.fields.delivery]]) {
           const input = document.querySelector(`[name="${name}"]`);
           if (input && value && !input.value) input.value = value;
         }
       }
       setRecognizedText(current => ({ ...current, [prefix]: result.text }));
       const confidenceText = result.confidence == null ? '' : ` · OCR confidence ${result.confidence}%`;
-      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${count} of 5 fields suggested. Review before saving.` }));
+      const suggestionText = suggestions.lineItems.length ? `${count} product lines suggested` : `${count} fields suggested`;
+      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${suggestionText}. Review before saving.` }));
     } catch (error) {
       setReadStatus(current => ({ ...current, [prefix]: `${file.name} · Could not read this file. Enter its details manually.` }));
     }
@@ -217,42 +298,60 @@ export default function App() {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form).entries());
-    const po = Object.fromEntries(fields.map(([key]) => [key, values[`po_${key}`].trim()]));
-    const job = Object.fromEntries(fields.map(([key]) => [key, values[`job_${key}`].trim()]));
-    const differences = fields.filter(([key]) => normalizeValue(po[key]) !== normalizeValue(job[key]))
-      .map(([key, label]) => `${label} differs: PO says ${po[key]}; job order says ${job[key]}.`);
+    const itemDifferences = [];
+    const completenessWarnings = [];
+    lineItems.forEach((line, index) => {
+      for (const [key, label] of itemFields) {
+        const poValue = (line.po[key] || '').trim();
+        const jobValue = (line.job[key] || '').trim();
+        if (key === 'itemCode' || key === 'description') {
+          if (poValue && jobValue && normalizeValue(poValue) !== normalizeValue(jobValue)) itemDifferences.push(`Line ${index + 1}: ${label} differs (PO: ${poValue}; job card: ${jobValue}).`);
+          continue;
+        }
+        if (!poValue || !jobValue) {
+          completenessWarnings.push(`Line ${index + 1}: ${label} is missing from the ${!poValue && !jobValue ? 'purchase order and job card' : !poValue ? 'purchase order' : 'job card'}. Confirm before production.`);
+        } else if (normalizeValue(poValue) !== normalizeValue(jobValue)) {
+          itemDifferences.push(`Line ${index + 1}: ${label} differs (PO: ${poValue}; job card: ${jobValue}).`);
+        }
+      }
+    });
     const qualityWarnings = Object.entries(documentQuality)
       .filter(([,quality]) => quality?.confidence != null && quality.confidence < 80)
       .map(([prefix,quality]) => `${prefix === 'po' ? 'Purchase order' : 'Job order'} OCR confidence is low (${quality.confidence}%). Check the source file.`);
-    const issues = [...differences, ...qualityWarnings];
+    const issues = [...itemDifferences, ...completenessWarnings, ...qualityWarnings];
     const id = values.orderId.trim();
     if (orders.some(order => normalizeValue(order.id) === normalizeValue(id))) {
       window.alert('That PO number is already in the order desk.');
       return;
     }
-    const attachments = Object.fromEntries(['po','job'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
+    const attachments = Object.fromEntries(['po','job','artwork'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
     try {
-      for (const prefix of ['po','job']) if (sourceFiles[prefix]) await saveDocument(attachments[prefix].id, sourceFiles[prefix]);
+      for (const prefix of ['po','job','artwork']) if (sourceFiles[prefix]) await saveDocument(attachments[prefix].id, sourceFiles[prefix]);
     } catch {
       window.alert('The files could not be saved in this browser. Please try again or continue with manual entry.');
       return;
     }
     const newOrder = {
-      id, customer: values.customer.trim(), product: values.product.trim(),
+      id, customer: values.customer.trim(), supplier: values.supplier.trim(), product: lineItems.length === 1 ? lineItems[0].po.description || lineItems[0].po.itemCode : `${lineItems.length} product lines`,
       due: values.due.trim(), factory: values.factory, sourceType: values.sourceType,
-      status: issues.length ? 'Needs review' : 'Approved', risk: differences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
-      po, job, issues
+      status: issues.length ? 'Needs review' : 'Approved', risk: itemDifferences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
+      lineItems: lineItems.map(line => ({ po: { ...line.po }, job: { ...line.job } })), issues
     };
     setOrders(current => [newOrder, ...current]);
     setSelectedId(newOrder.id);
     setFilter('All orders');
     setQuery('');
     setIsAddOpen(false);
-    setSourceFiles({ po: null, job: null });
+    setSourceFiles({ po: null, job: null, artwork: null });
     setReadStatus({});
     setRecognizedText({});
     setDocumentQuality({});
+    setLineItems([emptyLineItem()]);
     form.reset();
+  }
+
+  function updateLineItem(index, side, key, value) {
+    setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [side]: { ...line[side], [key]: value } } : line));
   }
 
   return (
@@ -307,19 +406,25 @@ export default function App() {
             </section>
 
             <section className="panel detail-panel">
-              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.product} <span>·</span> {selected.factory}</p></div><button className="more-button">···</button></div>
+              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product} <span>·</span> {selected.factory}</p></div><button className="more-button">···</button></div>
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b><p>{selected.issues[0]}</p></div></div>}
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>Purchase order and job order details match.</p></div></div>}
               <div className="comparison-title"><div><h3>Order comparison</h3><p>Purchase order vs. job order</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
-              <div className="compare-table">
-                <div className="compare-header"><span>DETAIL</span><span>PURCHASE ORDER</span><span>JOB ORDER</span></div>
-                {fields.map(([key, label]) => {
-                  const mismatch = normalizeValue(selected.po[key]) !== normalizeValue(selected.job[key]);
-                  return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{selected.po[key]}</span><span>{selected.job[key]}{mismatch && <em>Mismatch</em>}</span></div>;
-                })}
+              <div className="line-comparisons">
+                {orderLineItems(selected).map((line, index) => <section className="line-comparison" key={index}>
+                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.itemCode || line.po.description || 'Product details'}</b><span>{line.po.quantity ? `Qty ${line.po.quantity}` : ''}</span></div>
+                  <div className="compare-table"><div className="compare-header"><span>DETAIL</span><span>PURCHASE ORDER</span><span>JOB CARD</span></div>
+                    {itemFields.map(([key, label]) => {
+                      const poValue = line.po[key] || '';
+                      const jobValue = line.job[key] || '';
+                      const mismatch = Boolean(poValue && jobValue && normalizeValue(poValue) !== normalizeValue(jobValue));
+                      return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
+                    })}
+                  </div>
+                </section>)}
               </div>
               <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : selected.sourceType ? `${selected.sourceType} · no file attached` : 'Example order · sample documents only'}</small></div>
-                <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}</div>
+                <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
               <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
                 {selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
@@ -333,25 +438,25 @@ export default function App() {
             <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2>Add purchase order</h2><p>Enter the customer order and job order details to compare them.</p></div><button className="modal-close" type="button" onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
             <div className="modal-meta-grid">
               <label>PO number<input name="orderId" placeholder="e.g. PO-4822" required /></label>
-              <label>Customer<input name="customer" placeholder="Customer name" required /></label>
-              <label>Product / box type<input name="product" placeholder="e.g. Shipping carton" required /></label>
+              <label>Buyer / customer company<input name="customer" placeholder="Company placing the order" required /></label>
+              <label>Supplier / vendor<input name="supplier" placeholder="Company making the boxes" /></label>
               <label>Due date<input name="due" placeholder="e.g. 24 Dec 2026" required /></label>
               <label>Factory<select name="factory"><option>Factory 1</option><option>Factory 2</option></select></label>
               <label>Order received as<select name="sourceType"><option>Online document</option><option>Paper order</option></select></label>
             </div>
-            <div className="upload-pair">
-              {[['po','Customer purchase order'],['job','Job order / card']].map(([prefix,title]) => <section className="upload-card" key={prefix}>
-                <div className="upload-card-heading"><div><b>{title}</b><small>PDF or photo</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept="application/pdf,image/*" onChange={event => handleDocumentUpload(prefix,event)} /></div>
+            <div className="upload-pair three-upload-cards">
+              {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","PDF or photo"],["artwork","Print artwork / design","Attach the approved design file"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
+                <div className="upload-card-heading"><div><b>{title}</b><small>{hint}</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept={prefix === 'artwork' ? undefined : 'application/pdf,image/*'} onChange={event => handleDocumentUpload(prefix,event)} /></div>
                 <div className="upload-status">{readStatus[prefix] || sourceFiles[prefix]?.name || 'No file selected'}</div>
                 {recognizedText[prefix] && <details className="read-preview"><summary>Review text read from this file</summary><pre>{recognizedText[prefix].slice(0,1800)}</pre></details>}
               </section>)}
             </div>
-            <div className="modal-columns">
-              {[['po','Purchase order'],['job','Job order']].map(([prefix,title]) => <section className="modal-specs" key={prefix}><h3>{title}</h3>
-                {fields.map(([key,label]) => <label key={key}>{label}<input name={`${prefix}_${key}`} placeholder={label} required /></label>)}
-              </section>)}
-            </div>
-            <div className="modal-note">Files are read in this browser and saved here. Extracted values are suggestions; review them against each source before saving. Any difference holds the order for review.</div>
+            <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. The job card is checked against the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
+            <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
+              <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => setLineItems(current => current.filter((_, row) => row !== index))}>Remove</button>}</div>
+              <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{itemFields.map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
+            </section>)}</div>
+            <div className="modal-note">Each product line is checked separately. Missing dimensions, board, print details, or quantity will be held for review. Attached artwork stays with this order for staff to confirm against the print specification.</div>
             <div className="modal-actions"><button type="button" className="return-button" onClick={() => setIsAddOpen(false)}>Cancel</button><button type="submit" className="approve-button">Run checks and save <span>→</span></button></div>
           </form>
         </div>}
