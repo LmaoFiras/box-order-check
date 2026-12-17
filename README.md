@@ -1,12 +1,16 @@
 # Boxline — Order Control
 
-A desktop-friendly shared order intake and verification app for packaging-box production at two factories.
+A desktop-friendly order intake and verification prototype for packaging-box production across two factories.
 
 ## Current prototype
 
-The order desk shows example records and includes a working intake form. Enter the customer purchase order and the corresponding job order details; the app compares dimensions, board/material, printing, quantity, and delivery date. Any mismatch is flagged for review. Orders whose entered values match are marked approved.
+The order desk includes sample records and an intake form for manually entering purchase-order and job-order details. It compares dimensions, board/material, printing, quantity, and delivery date; differences are held for human review.
 
-New entries are saved in the current browser's local storage. This prototype does not yet share data across users or devices, upload source documents, read PDFs/scans, or provide team sign-in. The displayed sample orders and factory/customer names are illustrative only.
+You can also attach a purchase order and job order as PDFs or images. Digital PDF text is read directly; scanned PDFs and images use English OCR. The app suggests values for the form, and staff should confirm every suggested value against the original. OCR confidence below 80% holds an order for review. Documents can also be entered manually, including paper orders.
+
+Documents are processed in the browser. The first OCR scan downloads the OCR engine and English language data from a CDN; the source document itself stays in the browser. Order records are saved in this browser's local storage and document files in its IndexedDB. This version does not synchronize across the five-person team or between devices.
+
+Sample orders and factory/customer names are illustrative. The checks should be calibrated using real purchase orders, job cards, customer requirements, and rejection examples before live production use.
 
 ## Run locally
 
@@ -17,12 +21,8 @@ npm install
 npm run dev
 ```
 
-## Planned build steps
+## Next build steps
 
-- Add purchase-order and job-card file attachments for online and paper orders.
-- Add document reading with confidence flags and a correction/review path.
-- Configure the checks from actual order fields, customer rules, and rejection examples.
-- Replace browser-only storage with shared storage and team accounts for the two factories.
-- Pilot before using it to release live production jobs.
-
-Real purchase orders and job cards will help us set the exact fields, accepted tolerances, and customer-specific checks.
+- Tune document reading and comparison rules using real order examples.
+- Add shared storage, user sign-in, checker assignments, and an audit trail for both factories.
+- Pilot the review workflow before using it to release live production jobs.
