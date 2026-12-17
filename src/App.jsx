@@ -1,4 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { createWorker } from 'tesseract.js';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const startingOrders = [
   {
@@ -39,6 +44,94 @@ const fields = [
   ['delivery', 'Delivery date']
 ];
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
+const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0';
+
+function openDocumentStore() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('boxline-document-store', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('documents', { keyPath: 'id' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function saveDocument(id, file) {
+  const db = await openDocumentStore();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('documents', 'readwrite');
+    transaction.objectStore('documents').put({ id, name: file.name, type: file.type, blob: file });
+    transaction.oncomplete = () => { db.close(); resolve(); };
+    transaction.onerror = () => { db.close(); reject(transaction.error); };
+  });
+}
+
+async function loadDocument(id) {
+  const db = await openDocumentStore();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('documents', 'readonly').objectStore('documents').get(id);
+    request.onsuccess = () => { db.close(); resolve(request.result || null); };
+    request.onerror = () => { db.close(); reject(request.error); };
+  });
+}
+
+function suggestFieldsFromText(text) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const dimensions = flat.match(/\b\d+(?:[.,]\d+)?\s*(?:mm|cm)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm)?\b/i)?.[0] || '';
+  const board = flat.match(/\b(?:[A-Z]{1,3}[- ]?flute(?:\s*[,;/]?\s*\d+\s*[- ]?ply)?|\d+\s*[- ]?ply\b)[^.;]{0,24}/i)?.[0]?.trim() || flat.match(/\b(?:board|material|paper)\s*[:=-]\s*([^.;]{3,40})/i)?.[1]?.trim() || '';
+  const print = flat.match(/\b(?:print(?:ing)?\s*[:=-]\s*)?\d+\s*colou?r(?:s)?(?:\s*(?:\+|and)\s*(?:varnish|lamination|coating))?(?:\s+(?:flexo|offset))?/i)?.[0]?.trim() || flat.match(/\b(?:flexo|offset|no print|varnish|lamination)\b[^.;]{0,20}/i)?.[0]?.trim() || '';
+  const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
+  const datePattern = '(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4})';
+  const delivery = flat.match(new RegExp(`(?:delivery|due|ship|required by)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
+  const orderId = flat.match(/\b(?:purchase\s*order|po\s*(?:no\.?|number|#)?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,18})/i)?.[1] || '';
+  const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,36})/i)?.[1]?.trim() || '';
+  const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
+  return { fields: { size: dimensions, board, print, quantity, delivery }, orderId, customer, product };
+}
+
+async function readDocument(file, onProgress) {
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isPdf && !file.type.startsWith('image/')) throw new Error('Choose a PDF or image file.');
+  let pages = [];
+  let pdf;
+  if (isPdf) {
+    pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      pages.push({ page, text: content.items.map(item => 'str' in item ? item.str : '').join(' ') });
+    }
+    const searchableText = pages.map(item => item.text).join('\n').trim();
+    if (searchableText.length >= 40) return { text: searchableText, method: 'PDF text', confidence: null };
+  }
+  const worker = await createWorker('eng', 1, {
+    langPath: OCR_LANGUAGE_PATH,
+    logger: message => onProgress?.(message.status, message.progress)
+  });
+  try {
+    const results = [];
+    if (isPdf) {
+      for (const { page } of pages) {
+        const viewport = page.getViewport({ scale: 1.45 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+        const recognition = await worker.recognize(canvas);
+        results.push({ text: recognition.data.text, confidence: recognition.data.confidence });
+      }
+    } else {
+      const recognition = await worker.recognize(file);
+      results.push({ text: recognition.data.text, confidence: recognition.data.confidence });
+    }
+    return {
+      text: results.map(result => result.text).join('\n'),
+      method: isPdf ? 'Scanned PDF (OCR)' : 'Image scan (OCR)',
+      confidence: results.length ? Math.round(results.reduce((sum, result) => sum + result.confidence, 0) / results.length) : 0
+    };
+  } finally {
+    await worker.terminate();
+  }
+}
 
 function Icon({ children }) { return <span className="icon" aria-hidden="true">{children}</span>; }
 
@@ -52,6 +145,11 @@ export default function App() {
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [sourceFiles, setSourceFiles] = useState({ po: null, job: null });
+  const [readStatus, setReadStatus] = useState({});
+  const [recognizedText, setRecognizedText] = useState({});
+  const [documentQuality, setDocumentQuality] = useState({});
+  const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
   useEffect(() => { window.localStorage.setItem('boxline.orders', JSON.stringify(orders)); }, [orders]);
   const selected = orders.find(order => order.id === selectedId) || orders[0];
   const visibleOrders = useMemo(() => orders.filter(order => {
@@ -60,22 +158,89 @@ export default function App() {
     return matchesFilter && text.includes(query.toLowerCase());
   }), [orders, filter, query]);
 
+  useEffect(() => {
+    let active = true;
+    const urls = {};
+    setStoredDocumentUrls({});
+    async function loadUrls() {
+      for (const prefix of ['po', 'job']) {
+        const attachment = selected.attachments?.[prefix];
+        if (!attachment) continue;
+        const stored = await loadDocument(attachment.id);
+        if (stored) urls[prefix] = URL.createObjectURL(stored.blob);
+      }
+      if (active) setStoredDocumentUrls({ ...urls });
+      else Object.values(urls).forEach(URL.revokeObjectURL);
+    }
+    loadUrls().catch(() => {});
+    return () => { active = false; Object.values(urls).forEach(URL.revokeObjectURL); };
+  }, [selected.id, selected.attachments]);
+
+  async function handleDocumentUpload(prefix, event) {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    setSourceFiles(current => ({ ...current, [prefix]: file }));
+    setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading document…` }));
+    try {
+      const result = await readDocument(file, (status, progress) => {
+        if (status === 'recognizing text') {
+          setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading text ${Math.round(progress * 100)}%` }));
+        }
+      });
+      const suggestions = suggestFieldsFromText(result.text);
+      setDocumentQuality(current => ({ ...current, [prefix]: { method: result.method, confidence: result.confidence } }));
+      let count = 0;
+      for (const [key, value] of Object.entries(suggestions.fields)) {
+        if (!value) continue;
+        const input = document.querySelector(`[name="${prefix}_${key}"]`);
+        if (input) { input.value = value; count++; }
+      }
+      if (prefix === 'po') {
+        for (const [name, value] of [['orderId', suggestions.orderId], ['customer', suggestions.customer], ['product', suggestions.product], ['due', suggestions.fields.delivery]]) {
+          const input = document.querySelector(`[name="${name}"]`);
+          if (input && value && !input.value) input.value = value;
+        }
+      }
+      setRecognizedText(current => ({ ...current, [prefix]: result.text }));
+      const confidenceText = result.confidence == null ? '' : ` · OCR confidence ${result.confidence}%`;
+      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${count} of 5 fields suggested. Review before saving.` }));
+    } catch (error) {
+      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · Could not read this file. Enter its details manually.` }));
+    }
+  }
+
   function updateStatus(status) {
     setOrders(current => current.map(order => order.id === selected.id ? { ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) } : order));
   }
 
-  function createOrder(event) {
+  async function createOrder(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form).entries());
     const po = Object.fromEntries(fields.map(([key]) => [key, values[`po_${key}`].trim()]));
     const job = Object.fromEntries(fields.map(([key]) => [key, values[`job_${key}`].trim()]));
-    const issues = fields.filter(([key]) => normalizeValue(po[key]) !== normalizeValue(job[key]))
+    const differences = fields.filter(([key]) => normalizeValue(po[key]) !== normalizeValue(job[key]))
       .map(([key, label]) => `${label} differs: PO says ${po[key]}; job order says ${job[key]}.`);
+    const qualityWarnings = Object.entries(documentQuality)
+      .filter(([,quality]) => quality?.confidence != null && quality.confidence < 80)
+      .map(([prefix,quality]) => `${prefix === 'po' ? 'Purchase order' : 'Job order'} OCR confidence is low (${quality.confidence}%). Check the source file.`);
+    const issues = [...differences, ...qualityWarnings];
+    const id = values.orderId.trim();
+    if (orders.some(order => normalizeValue(order.id) === normalizeValue(id))) {
+      window.alert('That PO number is already in the order desk.');
+      return;
+    }
+    const attachments = Object.fromEntries(['po','job'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
+    try {
+      for (const prefix of ['po','job']) if (sourceFiles[prefix]) await saveDocument(attachments[prefix].id, sourceFiles[prefix]);
+    } catch {
+      window.alert('The files could not be saved in this browser. Please try again or continue with manual entry.');
+      return;
+    }
     const newOrder = {
-      id: values.orderId.trim(), customer: values.customer.trim(), product: values.product.trim(),
+      id, customer: values.customer.trim(), product: values.product.trim(),
       due: values.due.trim(), factory: values.factory, sourceType: values.sourceType,
-      status: issues.length ? 'Needs review' : 'Approved', risk: issues.length ? 'high' : 'low',
+      status: issues.length ? 'Needs review' : 'Approved', risk: differences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
       po, job, issues
     };
     setOrders(current => [newOrder, ...current]);
@@ -83,6 +248,10 @@ export default function App() {
     setFilter('All orders');
     setQuery('');
     setIsAddOpen(false);
+    setSourceFiles({ po: null, job: null });
+    setReadStatus({});
+    setRecognizedText({});
+    setDocumentQuality({});
     form.reset();
   }
 
@@ -149,7 +318,9 @@ export default function App() {
                   return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{selected.po[key]}</span><span>{selected.job[key]}{mismatch && <em>Mismatch</em>}</span></div>;
                 })}
               </div>
-              <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.sourceType ? `${selected.sourceType} · job order details entered for comparison` : 'Example order · sample documents only'}</small></div></div>
+              <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : selected.sourceType ? `${selected.sourceType} · no file attached` : 'Example order · sample documents only'}</small></div>
+                <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}</div>
+              </div>
               <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
                 {selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
               </div>
@@ -168,12 +339,19 @@ export default function App() {
               <label>Factory<select name="factory"><option>Factory 1</option><option>Factory 2</option></select></label>
               <label>Order received as<select name="sourceType"><option>Online document</option><option>Paper order</option></select></label>
             </div>
+            <div className="upload-pair">
+              {[['po','Customer purchase order'],['job','Job order / card']].map(([prefix,title]) => <section className="upload-card" key={prefix}>
+                <div className="upload-card-heading"><div><b>{title}</b><small>PDF or photo</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept="application/pdf,image/*" onChange={event => handleDocumentUpload(prefix,event)} /></div>
+                <div className="upload-status">{readStatus[prefix] || sourceFiles[prefix]?.name || 'No file selected'}</div>
+                {recognizedText[prefix] && <details className="read-preview"><summary>Review text read from this file</summary><pre>{recognizedText[prefix].slice(0,1800)}</pre></details>}
+              </section>)}
+            </div>
             <div className="modal-columns">
               {[['po','Purchase order'],['job','Job order']].map(([prefix,title]) => <section className="modal-specs" key={prefix}><h3>{title}</h3>
                 {fields.map(([key,label]) => <label key={key}>{label}<input name={`${prefix}_${key}`} placeholder={label} required /></label>)}
               </section>)}
             </div>
-            <div className="modal-note">The comparison checks all five fields. Any difference holds the order for review.</div>
+            <div className="modal-note">Files are read in this browser and saved here. Extracted values are suggestions; review them against each source before saving. Any difference holds the order for review.</div>
             <div className="modal-actions"><button type="button" className="return-button" onClick={() => setIsAddOpen(false)}>Cancel</button><button type="submit" className="approve-button">Run checks and save <span>→</span></button></div>
           </form>
         </div>}
