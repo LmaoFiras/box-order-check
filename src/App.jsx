@@ -46,7 +46,8 @@ const itemFields = [
   ['rate', 'Rate / unit price'],
   ['amount', 'Line amount']
 ];
-const jobFields = itemFields.filter(([key]) => !['rate', 'amount'].includes(key));
+const productFields = itemFields.filter(([key]) => key !== 'itemCode');
+const jobFields = productFields.filter(([key]) => !['rate', 'amount'].includes(key));
 const comparedFields = jobFields;
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
@@ -555,9 +556,9 @@ export default function App() {
                 {orderLineItems(selected).map((line, index) => {
                   const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
                   return <section className="line-comparison" key={lineId}>
-                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.itemCode || line.po.description || 'Product details'}</b><span>{line.po.quantity ? `Qty ${line.po.quantity}` : ''}</span>{line.artwork && storedDocumentUrls[`artwork-${lineId}`] && <a href={storedDocumentUrls[`artwork-${lineId}`]} target="_blank" rel="noreferrer">Open this line's artwork</a>}</div>
+                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.description || 'Product details'}</b><span>{line.po.quantity ? `Qty ${line.po.quantity}` : ''}</span>{line.artwork && storedDocumentUrls[`artwork-${lineId}`] && <a href={storedDocumentUrls[`artwork-${lineId}`]} target="_blank" rel="noreferrer">Open this line's artwork</a>}</div>
                   <div className="compare-table"><div className="compare-header"><span>DETAIL</span><span>PURCHASE ORDER</span><span>JOB CARD</span></div>
-                    {itemFields.map(([key, label]) => {
+                    {productFields.map(([key, label]) => {
                       const poValue = line.po[key] || '';
                       const financialOnly = ['rate', 'amount'].includes(key);
                       const jobValue = financialOnly ? '—' : (line.job[key] || '');
@@ -611,7 +612,7 @@ export default function App() {
             <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. Job-card details and artwork are attached to the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
             <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
               <div className="line-item-editor-title"><b>Product line {index + 1}</b>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div>
-              <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? itemFields : jobFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
+              <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? productFields : jobFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div></div>)}</div>
               <div className="line-note-toggle"><label><input type="checkbox" checked={Boolean(line.additionalDescriptionEnabled)} onChange={event => updateLineNote(index,'additionalDescriptionEnabled',event.target.checked)} /><span>Add a last-minute description</span></label></div>
               {line.additionalDescriptionEnabled && <div className="line-note-fields"><label>Provided by<select value={line.additionalDescriptionBy || 'customer'} onChange={event => updateLineNote(index,'additionalDescriptionBy',event.target.value)}><option value="customer">Customer / buyer</option><option value="supplier">Supplier / our company</option></select></label><label>Additional description<textarea value={line.additionalDescription || ''} onChange={event => updateLineNote(index,'additionalDescription',event.target.value)} placeholder="Enter the extra product instructions or details" rows={3} /></label></div>}
               <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's print file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
