@@ -50,11 +50,12 @@ const jobFields = itemFields.filter(([key]) => !['rate', 'amount'].includes(key)
 const comparedFields = jobFields;
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
+const newLineId = () => globalThis.crypto?.randomUUID?.() || `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0';
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
-  return { lineId: crypto.randomUUID(), po: { ...blank }, job: { ...blank } };
+  return { lineId: newLineId(), po: { ...blank }, job: { ...blank } };
 }
 
 function orderLineItems(order) {
