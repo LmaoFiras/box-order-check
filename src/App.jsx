@@ -130,7 +130,7 @@ function parsePurchaseOrderItems(lines) {
 
 function parsePipeDelimitedItems(lines) {
   const normalizeHeader = value => value.toLowerCase().replace(/[^a-z]/g, '');
-  const numericCell = value => /^\s*[\d,]+(?:\.\d+)?\s*$/.test(value || '');
+  const numericCell = value => /^\s*(?=.*\d)[\d,]+(?:\.\d+)?\s*$/.test(value || '');
   let columns = null;
   let current = null;
   const items = [];
@@ -160,17 +160,27 @@ function parsePipeDelimitedItems(lines) {
     const amountIndex = headers.findIndex(cell => cell === 'amount');
     const descriptionIndex = headers.findIndex(cell => cell.includes('description'));
     if (qtyIndex >= 0 && rateIndex >= 0 && amountIndex >= 0 && descriptionIndex >= 0) {
-      columns = { qtyIndex, rateIndex, amountIndex, descriptionIndex, unitIndex: headers.findIndex(cell => cell === 'unit'), count: cells.length };
+      const unitIndex = headers.findIndex(cell => cell === 'unit');
+      columns = { qtyIndex, rateIndex, amountIndex, descriptionIndex, unitIndex, count: cells.length };
       continue;
     }
     if (!columns) continue;
     const isSerialRow = /^\d{1,3}$/.test(cells[0]) && cells.length >= columns.count - 1;
     if (isSerialRow) {
       flush();
-      const quantityValue = cells[columns.qtyIndex] || '';
+      // Some PDF extractors split the QTY header differently from the data row.
+      // The unit column is stable, so take the numeric cell immediately before it.
+      const quantityIndex = columns.unitIndex > 0 ? columns.unitIndex - 1 : columns.qtyIndex;
+      let quantityValue = cells[quantityIndex] || '';
       const unit = columns.unitIndex >= 0 ? cells[columns.unitIndex] : '';
       const rate = cells[columns.rateIndex] || '';
       const amount = cells[columns.amountIndex] || '';
+      if (!numericCell(quantityValue) && numericCell(rate) && numericCell(amount)) {
+        const derivedQuantity = numericValue(amount) / numericValue(rate);
+        if (Number.isFinite(derivedQuantity) && derivedQuantity > 0 && Math.abs(derivedQuantity - Math.round(derivedQuantity)) < 0.0001) {
+          quantityValue = String(Math.round(derivedQuantity));
+        }
+      }
       if (numericCell(quantityValue) && numericCell(rate) && numericCell(amount)) {
         const description = cells[columns.descriptionIndex] || '';
         current = { description: description ? [description] : [], quantity: `${quantityValue}${unit ? ` ${unit}` : ''}`, rate, amount };
@@ -276,9 +286,13 @@ function suggestFieldsFromText(text) {
   const supplierIndex = supplierLabelIndex > -1 ? supplierLabelIndex : supplierCompanyIndex;
   const buyerText = supplierCompanyIndex > -1 ? headerLines.slice(0, supplierCompanyIndex).join(' ') : flat;
   const supplierText = supplierCompanyIndex > -1 ? headerLines.slice(supplierCompanyIndex).join(' ') : flat;
-  const buyerCompany = (buyerCompanyIndex > -1 ? headerLines[buyerCompanyIndex] : headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').split(/\s+\|\s+/)[0].replace(/[|:]/g, '').trim();
+  const cleanCompanyCell = value => {
+    const cell = String(value || '').split('|')[0].replace(/[|:]/g, '').replace(/\s+P\s+U\s+R\s+C\s+H\s+A\s+S\s+E\s+O\s+R\s+D\s+E\s+R\b.*$/i, '').trim();
+    return cell.match(/^(.+?\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?)\b)/i)?.[1]?.trim() || cell;
+  };
+  const buyerCompany = cleanCompanyCell(buyerCompanyIndex > -1 ? headerLines[buyerCompanyIndex] : headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '');
   const supplierLine = headerLines.find(line => /supplier\s*name/i.test(line)) || '';
-  const supplier = (supplierLine.match(/supplier\s*name\s*[:|]*\s*(.+?)(?:\s+PO\s+Ord\.?\s+Date|$)/i)?.[1] || (supplierCompanyIndex > -1 ? headerLines[supplierCompanyIndex] : supplierIndex > -1 ? headerLines.slice(supplierIndex + 1).find(line => line && !/^(?:industrial area|emirate|country|trn|contact)\b/i.test(line)) : '') || '').split(/\s+\|\s+/)[0].replace(/[|:]/g, '').trim();
+  const supplier = cleanCompanyCell(supplierLine.match(/supplier\s*name\s*[:|]*\s*(.+?)(?:\s+PO\s+Ord\.?\s+Date|$)/i)?.[1] || (supplierCompanyIndex > -1 ? headerLines[supplierCompanyIndex] : supplierIndex > -1 ? headerLines.slice(supplierIndex + 1).find(line => line && !/^(?:industrial area|emirate|country|trn|contact)\b/i.test(line)) : '') || '');
   const companyContact = buyerText.match(/\b(?:Tel|telephone|company phone|contact)\s*[:;=]?\s*([+\d][\d ()-]{5,}\d)/i)?.[1]?.trim() || '';
   const companyTrn = buyerText.match(/\bTRN\s*#?\s*[:=]?\s*(\d{10,15})/i)?.[1] || '';
   const supplierTrn = supplierText.match(/\bTRN\s*#?\s*[:|=]?\s*(\d{10,15})/i)?.[1] || '';
