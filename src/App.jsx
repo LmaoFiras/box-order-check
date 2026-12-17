@@ -75,10 +75,21 @@ function pdfLayoutLines(page, items) {
     const y = item.transform?.[5] || 0;
     let row = rows.find(entry => Math.abs(entry.y - y) <= 2);
     if (!row) { row = { y, items: [] }; rows.push(row); }
-    row.items.push({ x: item.transform?.[4] || 0, text: item.str.trim() });
+    row.items.push({ x: item.transform?.[4] || 0, width: item.width || 0, text: item.str.trim() });
   }
   return rows.sort((a, b) => b.y - a.y)
-    .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.text).join(' ').replace(/\s+/g, ' ').trim())
+    .map(row => {
+      const items = row.items.sort((a, b) => a.x - b.x);
+      let line = '';
+      let previous = null;
+      for (const item of items) {
+        if (!item.text.trim()) continue;
+        const gap = previous ? item.x - (previous.x + (previous.width || 0)) : 0;
+        line += `${previous ? gap >= 8 ? ' | ' : ' ' : ''}${item.text}`;
+        previous = item;
+      }
+      return line.replace(/\s+/g, ' ').trim();
+    })
     .filter(Boolean);
 }
 
@@ -163,6 +174,29 @@ function parsePipeDelimitedItems(lines) {
       const unitIndex = headers.findIndex(cell => cell === 'unit');
       columns = { qtyIndex, rateIndex, amountIndex, descriptionIndex, unitIndex, count: cells.length };
       continue;
+    }
+    // PDF text extraction can split or corrupt column headings. Recover a product
+    // row from its serial number, unit, and numeric cells instead of trusting headers.
+    const rowUnitIndex = cells.findIndex(cell => /^(?:pcs?|pieces|nos?|units?|boxes?|cartons?)$/i.test(cell));
+    if (/^\d{1,3}$/.test(cells[0]) && rowUnitIndex > 1 && rowUnitIndex + 1 < cells.length) {
+      const rowQtyIndex = rowUnitIndex - 1;
+      const rowRateIndex = rowUnitIndex + 1;
+      const numericIndexesAfterRate = cells.map((cell, index) => numericCell(cell) && index > rowRateIndex ? index : -1).filter(index => index >= 0);
+      const rowAmountIndex = numericIndexesAfterRate.at(-1);
+      const quantityValue = cells[rowQtyIndex] || '';
+      const rate = cells[rowRateIndex] || '';
+      const amount = rowAmountIndex >= 0 ? cells[rowAmountIndex] : '';
+      if (numericCell(quantityValue) && numericCell(rate) && numericCell(amount)) {
+        flush();
+        current = {
+          description: cells.slice(1, rowQtyIndex).filter(Boolean),
+          quantity: `${quantityValue} ${cells[rowUnitIndex]}`,
+          rate,
+          amount
+        };
+        columns = { qtyIndex: rowQtyIndex, rateIndex: rowRateIndex, amountIndex: rowAmountIndex, descriptionIndex: 1, unitIndex: rowUnitIndex, count: cells.length };
+        continue;
+      }
     }
     if (!columns) continue;
     const isSerialRow = /^\d{1,3}$/.test(cells[0]) && cells.length >= columns.count - 1;
