@@ -82,7 +82,29 @@ function pdfLayoutLines(page, items) {
     .filter(Boolean);
 }
 
+function parseColumnDeliveryAddress(lines) {
+  const normalize = value => value.toLowerCase().replace(/[^a-z]/g, '');
+  for (let index = 0; index < lines.length; index++) {
+    const headers = lines[index].split(/\s*\|\s*/).map(normalize);
+    const addressColumn = headers.findIndex(cell => ['deliverto', 'deliveryaddress', 'shipto', 'destination'].includes(cell));
+    if (addressColumn < 0) continue;
+    const addressParts = [];
+    for (let row = index + 1; row < Math.min(lines.length, index + 6); row++) {
+      const cells = lines[row].split(/\s*\|\s*/).map(cell => cell.trim());
+      if (cells.length <= addressColumn) break;
+      const wholeRow = cells.join(' ');
+      const value = cells[addressColumn];
+      if (/\b(?:TRN|tax\s+registration|contact|e-?mail)\b/i.test(wholeRow) || /@/.test(wholeRow)) break;
+      if (value && !/^(?:-+|\[.*\])$/.test(value)) addressParts.push(value);
+    }
+    if (addressParts.length) return addressParts.join(', ').replace(/\s+/g, ' ').trim();
+  }
+  return '';
+}
+
 function parsePurchaseOrderItems(lines) {
+  const pipeItems = parsePipeDelimitedItems(lines);
+  if (pipeItems.length) return pipeItems;
   const collected = [];
   let inTable = false;
   for (const line of lines) {
@@ -104,6 +126,64 @@ function parsePurchaseOrderItems(lines) {
     return { itemCode: item.itemCode, description, size, board, quantity, rate: amount?.[3] || '', amount: amount?.[4] || '' };
   }).filter(item => item.description && item.quantity && item.rate && item.amount);
   return structuredItems.length ? structuredItems : parseScannedProductLines(lines);
+}
+
+function parsePipeDelimitedItems(lines) {
+  const normalizeHeader = value => value.toLowerCase().replace(/[^a-z]/g, '');
+  const numericCell = value => /^\s*[\d,]+(?:\.\d+)?\s*$/.test(value || '');
+  let columns = null;
+  let current = null;
+  const items = [];
+  const flush = () => {
+    if (!current) return;
+    const description = current.description.join(' ').replace(/\s+/g, ' ').trim();
+    if (description && current.quantity && current.rate && current.amount) {
+      const size = description.match(/\b\d+(?:[.,]\d+)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*[x×*]\s*\d+(?:[.,]\d+)?\s*(?:mm)?\b/i)?.[0] || '';
+      const board = description.match(/\b\d+\s*[- ]?ply\b/i)?.[0] || '';
+      items.push({ itemCode: '', description, size, board, quantity: current.quantity, rate: current.rate, amount: current.amount });
+    }
+    current = null;
+  };
+
+  for (const rawLine of lines) {
+    const line = String(rawLine || '').trim();
+    if (!line) continue;
+    if (/^(?:sub\s*total|total\b|vat\b|discount\b|amount\s+chargeable|terms?\s*&\s*conditions|prepared\s+by|approved\s+by|accepted\s+by)\b/i.test(line)) {
+      flush();
+      columns = null;
+      continue;
+    }
+    const cells = line.split(/\s*\|\s*/).map(cell => cell.trim());
+    const headers = cells.map(normalizeHeader);
+    const qtyIndex = headers.findIndex(cell => ['qty', 'quantity'].includes(cell));
+    const rateIndex = headers.findIndex(cell => cell === 'rate' || cell === 'unitrate');
+    const amountIndex = headers.findIndex(cell => cell === 'amount');
+    const descriptionIndex = headers.findIndex(cell => cell.includes('description'));
+    if (qtyIndex >= 0 && rateIndex >= 0 && amountIndex >= 0 && descriptionIndex >= 0) {
+      columns = { qtyIndex, rateIndex, amountIndex, descriptionIndex, unitIndex: headers.findIndex(cell => cell === 'unit'), count: cells.length };
+      continue;
+    }
+    if (!columns) continue;
+    const isSerialRow = /^\d{1,3}$/.test(cells[0]) && cells.length >= columns.count - 1;
+    if (isSerialRow) {
+      flush();
+      const quantityValue = cells[columns.qtyIndex] || '';
+      const unit = columns.unitIndex >= 0 ? cells[columns.unitIndex] : '';
+      const rate = cells[columns.rateIndex] || '';
+      const amount = cells[columns.amountIndex] || '';
+      if (numericCell(quantityValue) && numericCell(rate) && numericCell(amount)) {
+        const description = cells[columns.descriptionIndex] || '';
+        current = { description: description ? [description] : [], quantity: `${quantityValue}${unit ? ` ${unit}` : ''}`, rate, amount };
+      }
+      continue;
+    }
+    if (!current) continue;
+    if (/^(?:rate|discount|vat|amount|standard|\[?\d+(?:\.\d+)?%?\]?)$/i.test(cells[0])) continue;
+    const continuation = cells.length < columns.count ? cells[0] : cells[columns.descriptionIndex];
+    if (continuation && !/^[A-Z]{1,8}-\d{2,}$/i.test(continuation)) current.description.push(continuation);
+  }
+  flush();
+  return items;
 }
 
 function parseScannedProductLines(lines) {
@@ -184,9 +264,9 @@ function suggestFieldsFromText(text) {
   const quantity = flat.match(/\b(?:qty|quantity|order quantity)\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)\s*(?:pcs?|pieces|units|cartons|boxes)?/i)?.[1] || flat.match(/\b([\d,]+(?:\.\d+)?)\s*(pcs?|pieces|units|cartons|boxes)\b/i)?.[0] || '';
   const datePattern = '(?:\\b(?:0?[1-9]|[12]\\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:\\d{2}|\\d{4})\\b|\\b\\d{4}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])\\b|\\b(?:0?[1-9]|[12]\\d|3[01])\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\s+\\d{2,4}\\b)';
   const delivery = flat.match(new RegExp(`(?:delivery\\s+date|due\\s+date|due\\s+on|required\\s+by|dated|delivery|due|ship)[^\\d]{0,24}(${datePattern})`, 'i'))?.[1] || flat.match(new RegExp(datePattern, 'i'))?.[0] || '';
-  const deliveryAddress = flat.match(/\b(?:delivery\s+address|ship\s*to|deliver\s*to|destination)\s*[:|]*\s*([A-Z0-9][A-Z0-9 ,.\-/#]{1,80}?)(?=\s+(?:terms?\s+of\s+delivery|delivery\s+terms?|mode\s*\/\s*terms?|payment|dated|due\s+on|supplier|country|TRN|contact|$)|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
   const salesperson = flat.match(/\b(?:salesperson|sales person|sales rep|sales representative|account manager)\s*[:|=-]*\s*([A-Z][A-Z .'-]{2,50})/i)?.[1]?.trim() || '';
   const headerLines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const deliveryAddress = parseColumnDeliveryAddress(headerLines) || flat.match(/\b(?:delivery\s+address|ship\s*to|deliver\s*to|destination)\s*[:|]*\s*([A-Z0-9][A-Z0-9 ,.\-/#]{1,80}?)(?=\s+(?:terms?\s+of\s+delivery|delivery\s+terms?|mode\s*\/\s*terms?|payment|dated|due\s+on|supplier|country|TRN|contact|$)|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || '';
   const companyLinePattern = /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i;
   const buyerCompanyIndex = headerLines.findIndex(line => companyLinePattern.test(line) && !/supplier/i.test(line));
   const supplierLabelIndex = headerLines.findIndex(line => /^supplier\s*$/i.test(line));
@@ -196,20 +276,24 @@ function suggestFieldsFromText(text) {
   const supplierIndex = supplierLabelIndex > -1 ? supplierLabelIndex : supplierCompanyIndex;
   const buyerText = supplierCompanyIndex > -1 ? headerLines.slice(0, supplierCompanyIndex).join(' ') : flat;
   const supplierText = supplierCompanyIndex > -1 ? headerLines.slice(supplierCompanyIndex).join(' ') : flat;
-  const buyerCompany = (buyerCompanyIndex > -1 ? headerLines[buyerCompanyIndex] : headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').replace(/[|:]/g, '').trim();
+  const buyerCompany = (buyerCompanyIndex > -1 ? headerLines[buyerCompanyIndex] : headerLines.slice(0, 8).find(line => /\b(?:L\.?L\.?C\.?|LLC|Limited|Ltd\.?|Inc\.?|Industr(?:y|ies))\b/i.test(line) && !/supplier/i.test(line)) || '').split(/\s+\|\s+/)[0].replace(/[|:]/g, '').trim();
   const supplierLine = headerLines.find(line => /supplier\s*name/i.test(line)) || '';
-  const supplier = supplierLine.match(/supplier\s*name\s*[:|]*\s*(.+?)(?:\s+PO\s+Ord\.?\s+Date|$)/i)?.[1]?.replace(/[|:]/g, '').trim() || (supplierCompanyIndex > -1 ? headerLines[supplierCompanyIndex].replace(/[|:]/g, '').trim() : supplierIndex > -1 ? headerLines.slice(supplierIndex + 1).find(line => line && !/^(?:industrial area|emirate|country|trn|contact)\b/i.test(line))?.replace(/[|:]/g, '').trim() : '') || '';
+  const supplier = (supplierLine.match(/supplier\s*name\s*[:|]*\s*(.+?)(?:\s+PO\s+Ord\.?\s+Date|$)/i)?.[1] || (supplierCompanyIndex > -1 ? headerLines[supplierCompanyIndex] : supplierIndex > -1 ? headerLines.slice(supplierIndex + 1).find(line => line && !/^(?:industrial area|emirate|country|trn|contact)\b/i.test(line)) : '') || '').split(/\s+\|\s+/)[0].replace(/[|:]/g, '').trim();
   const companyContact = buyerText.match(/\b(?:Tel|telephone|company phone|contact)\s*[:;=]?\s*([+\d][\d ()-]{5,}\d)/i)?.[1]?.trim() || '';
   const companyTrn = buyerText.match(/\bTRN\s*#?\s*[:=]?\s*(\d{10,15})/i)?.[1] || '';
   const supplierTrn = supplierText.match(/\bTRN\s*#?\s*[:|=]?\s*(\d{10,15})/i)?.[1] || '';
   const paymentDays = flat.match(/\b(?:Payment\s+Terms?\s*[:|=\s]*)?(\d{1,3})\s*days?\b/i)?.[1] || '';
   const explicitTotal = flat.match(/\bTotal\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
+  const subtotal = flat.match(/\bSub\s*total\b[^\d]{0,35}([\d,]+\.\d{2})/i)?.[1] || '';
   const explicitTax = flat.match(/\bTax(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
+  const vatLine = flat.match(/\bVAT\s*[|: ]*(?:AED\s*)?([\d,]+\.\d{2})/i)?.[1] || '';
   const chargeable = flat.match(/\bAmount\s+Chargeable(?:\s+\(in\s+words\))?.{0,250}?\bAED\s*([\d,]+\.\d{2})/i)?.[1] || '';
   const vatRate = flat.match(/\b(?:Input\s+)?VAT\s*(\d+(?:\.\d+)?)\s*%/i)?.[1] || '';
-  const netTotal = flat.match(/\bNet\s+Total\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || chargeable;
-  const tax = explicitTax || (netTotal && vatRate ? (numericValue(netTotal) * Number(vatRate) / (100 + Number(vatRate))).toFixed(2) : '');
-  const totalValue = explicitTotal || (netTotal && tax ? (numericValue(netTotal) - numericValue(tax)).toFixed(2) : '');
+  const labeledNetTotal = flat.match(/\bNet\s+Total\s+Value(?:\s+In\s+[A-Z]{3})?[^\d]{0,20}([\d,]+\.\d{2})/i)?.[1] || '';
+  const labeledOrderTotal = flat.match(/\bTotal\s*[|: ]*(?:AED\s*)?([\d,]+\.\d{2})/i)?.[1] || '';
+  const netTotal = labeledNetTotal || chargeable || labeledOrderTotal;
+  const tax = explicitTax || vatLine || (netTotal && vatRate ? (numericValue(netTotal) * Number(vatRate) / (100 + Number(vatRate))).toFixed(2) : '');
+  const totalValue = explicitTotal || subtotal || (netTotal && tax ? (numericValue(netTotal) - numericValue(tax)).toFixed(2) : '');
   const customer = flat.match(/\b(?:customer|buyer)\s*[:=-]\s*([A-Z][A-Z0-9 &.,'-]{2,60})/i)?.[1]?.trim() || buyerCompany;
   const product = flat.match(/\b(?:product|description|item)\s*[:=-]\s*([A-Z0-9][A-Z0-9 &.,'/-]{2,48})/i)?.[1]?.trim() || '';
   const lineItems = parsePurchaseOrderItems(headerLines);
