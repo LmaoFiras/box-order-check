@@ -138,6 +138,11 @@ alter table public.profiles enable row level security;
 alter table public.order_records enable row level security;
 alter table public.order_events enable row level security;
 
+-- Explicit table privileges complement row-level security policies.
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.order_records to authenticated;
+grant select on public.order_events to authenticated;
+
 drop policy if exists "Members read own profile" on public.profiles;
 create policy "Members read own profile"
   on public.profiles for select to authenticated
