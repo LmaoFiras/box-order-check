@@ -1,43 +1,52 @@
-# Boxline — Order Control
+# Boxline Order Control
 
-Boxline creates a job card from a customer purchase order. Select **Add purchase order**, then choose a PDF, image, XLSX or CSV. Extraction and card generation start automatically. The original PO is stored with the card in the browser.
+Boxline generates a separate job card for each distinct product in a customer purchase order. The Windows package runs a local service and opens the order desk in the default browser.
 
-## Review and production
+## Windows installation
 
-Each distinct PO product line generates its own job card and job number. Cards retain the original PO reference, item code, dimensions and quantity. Unknown production specifications are left blank. Printing uses normal page flow.
+Run `Boxline-Setup-Windows-x64.exe` on 64-bit Windows. Setup installs for the current Windows user and creates desktop and Start menu shortcuts. The Boxline tray icon provides Open and Exit commands. Use the Start menu uninstall shortcut to remove the application.
 
-Only information stated in the PO is populated automatically. Vendor decisions such as joining method, flute, sheet size and scoring remain blank when absent. Length must be at least width before approval.
+The installer is unsigned. An organization may require its own approval or signed package. Browser-stored orders remain after uninstalling.
 
-## Print layout
+## Working with purchase orders
 
-The supplied spreadsheet images define the visual layout only. Their values are never used to populate cards. The print sheet follows the cell positions in those images. The original workbook is required for exact Excel cell definitions and printer settings.
+Select Add purchase order and choose a PDF, image, XLSX, XLSM or CSV. Generation begins after file selection. Each distinct product becomes its own card. Only information present in the PO is populated. Vendor decisions such as joint, flute, scoring and sheet dimensions remain blank when absent.
 
-Older cards containing imported reference specifications are rebuilt from their saved PO fields on load. The prior draft is retained in the local record for recovery. Review the rebuilt card before approval.
+Review the reasons shown in Review / edit card. Correct the fields and confirm the source details before saving. Length must be at least width. A conflict highlights both fields and blocks saving and printing. Review the printed grid before using it in production.
 
-## AI reading
+The print layout follows the supplied reference images. Exact workbook cell definitions and printer settings require the original Excel workbook.
 
-Enable **Use OpenAI to read this PO** in the intake dialog. Configure an OpenAI API key there for the current server session, or set `OPENAI_API_KEY` before starting the server. The optional `OPENAI_MODEL` environment variable selects a compatible vision and structured-output model. The default is `gpt-4.1-mini`.
+## AI and local extraction
 
-AI reading sends the selected PDF, image, XLSX or CSV to OpenAI and may incur API charges. Use it only for documents you are permitted to share with that provider. The key is held by the server and is not saved in the browser. The local extraction path remains available when AI is disabled. XLSM files use local extraction.
+For AI extraction, enable Use OpenAI to read this PO and configure an OpenAI API key. The selected document is sent to OpenAI and API charges may apply. The key is retained for the current local service session. Set the `OPENAI_API_KEY` environment variable before launching the application to configure it on startup. The optional `OPENAI_MODEL` variable selects a compatible model. The default is `gpt-4.1-mini`.
 
-The Vite development and preview servers expose the AI endpoint. A separate deployment must host an equivalent server endpoint. This local setup is not a multi-user production service.
+Local text extraction and English OCR are included in the Windows package. OCR accuracy varies with scan quality. AI can also misread documents. Confirm extracted values before production.
 
-Cards with missing specifications, ambiguous outside dimensions, low OCR confidence or detected arithmetic discrepancies are marked **Needs review**. Use **Review / edit card** to correct extraction or add production specifications. Saving a reviewed card requires confirmation against the original PO and passes the available checks. A generated card is not a production release.
+## Storage and backup
 
-Extraction depends on document layout and OCR quality. Check actual customer templates and production requirements before relying on the checks. In particular, sheet dimensions cannot establish box dimensions or scoring specifications. AI can misread documents and cannot establish missing production specifications.
+Orders and source documents are stored in the browser profile used to open Boxline. They do not sync across browsers or computers. Use Export backup regularly and Import backup to merge a backup into another browser profile. Existing order IDs are retained during import. Backups contain the original PO documents and should be handled as business records.
 
-## Storage
+## Development
 
-Orders are saved in browser local storage and source documents in IndexedDB. Data does not sync between devices. Local OCR downloads its English language data from a CDN on first use. With AI disabled, the source document is processed in the browser.
-
-## Run locally
-
-Requires Node.js 20 or later.
+Use Node.js 22.13 or later and npm.
 
 ```sh
-npm install
+npm ci
+npm test
 npm run dev
+npm run build
 ```
 
-Run the generation and validation tests with `npm test`. Build with `npm run build`.
+The Vite development and preview servers provide the local AI endpoint. The Windows service in `windows/server.mjs` serves the production build.
 
+## Building Windows setup
+
+On 64-bit Windows, install the app dependencies, build the web app, and run the following PowerShell commands with a directory containing the official Windows x64 Node distribution.
+
+```powershell
+node windows/collect-notices.cjs
+npm run build
+./windows/build-installer.ps1 -NodeDistribution C:/path/to/node-distribution -OutputDirectory C:/path/to/output
+```
+
+The .NET Framework C# compiler included with Windows builds the launcher and setup program. The output is a per-user installer containing the app, Node runtime, OCR files and third-party notices.
