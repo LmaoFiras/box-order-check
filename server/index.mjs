@@ -7,8 +7,8 @@ import { createTeamHandler } from './team.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
-const aiHandler = createAiHandler();
 const teamHandler = createTeamHandler();
+const aiHandler = createAiHandler({ authorize: req => teamHandler.currentUser(req) });
 
 const types = {
   '.html': 'text/html; charset=utf-8',
