@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { generateJob, splitJobCards, rebuildImportedCard, enforceDimensionRule } from './generateJob.mjs';
+import { generateJob, splitJobCards, rebuildImportedCard, enforceDimensionRule, dimensionConflict, hasOrderDimensionConflict } from './generateJob.mjs';
 import { printSheetHtml } from './printLayout.mjs';
 import { readDocumentWithAi } from './aiClient.mjs';
 import AiReading from './AiReading.jsx';
@@ -731,6 +731,7 @@ export default function App() {
   }
 
   function updateStatus(status) {
+    if (status === 'Approved' && hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
     setOrders(current => current.map(order => order.id === selected.id ? enforceDimensionRule({ ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) }) : order));
   }
 
@@ -866,6 +867,7 @@ export default function App() {
   }
 
   function printJobCard() {
+    if (hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
     if (selected.status === 'Needs review' && !window.confirm('This card is held for review. Print a draft?')) return;
     window.print();
   }
@@ -933,7 +935,7 @@ export default function App() {
             </section>
 
             <section className="panel detail-panel">
-              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" onClick={printJobCard}>Print job card</button></div>
+              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={printJobCard}>Print job card</button></div>
               {createPortal(<div className="excel-print-root" dangerouslySetInnerHTML={{ __html: orderLineItems(selected).map(line => printSheetHtml({ ...selected, lineItems: [line] })).join('') }} />, document.getElementById('print-root') || document.body)}
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
@@ -952,7 +954,8 @@ export default function App() {
                       return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
                     })}
                   </div>
-                  {jobProductionFields.some(([key]) => line.job[key]) && <div className="job-production-summary">{jobProductionFields.filter(([key]) => line.job[key]).map(([key, label]) => <div key={key}><span>{label}</span><b>{line.job[key]}</b></div>)}</div>}
+                  {jobProductionFields.some(([key]) => line.job[key]) && <div className="job-production-summary">{jobProductionFields.filter(([key]) => line.job[key]).map(([key, label]) => <div key={key} className={dimensionConflict(line).production && ['boxLength','boxWidth'].includes(key) ? 'dimension-invalid' : ''}><span>{label}</span><b>{line.job[key]}</b></div>)}</div>}
+                  {(dimensionConflict(line).production || dimensionConflict(line).po) && <p className="dimension-error" role="alert">Length must be greater than or equal to width. Correct the dimensions before continuing.</p>}
                   {line.additionalDescriptionEnabled && line.additionalDescription?.trim() && <div className="line-additional-description"><b>Last-minute description · {line.additionalDescriptionBy === 'supplier' ? 'Supplier' : 'Customer'}</b><p>{line.additionalDescription}</p></div>}
                 </section>;
                 })}
@@ -970,7 +973,7 @@ export default function App() {
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
               <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
-                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
+                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
               </div>
             </section>
           </div>
