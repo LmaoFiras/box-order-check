@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { validateReviewedJob } from './generateJob.mjs';
 
 const poFields = [['itemCode','Item code'],['description','Description'],['size','PO dimensions'],['board','Board'],['quantity','Quantity'],['rate','Rate'],['amount','Amount']];
-const specFields = [['boxLength','Outside length (mm)'],['boxWidth','Outside width (mm)'],['boxHeight','Outside height (mm)'],['flute','Flute'],['ply','Ply'],['paperCombination','Paper combination'],['joint','Joint'],['printing','Printing'],['colorCount','Number of colours'],['sheetWidth','Sheet width'],['sheetLength','Sheet length'],['score1','Scoring size 1'],['score2','Scoring size 2'],['score3','Scoring size 3'],['paperColor','Paper colour'],['deliveryMode','Delivery mode']];
-const headerFields = [['customerName','Customer'],['lpoNumber','PO number'],['lpoDate','PO date'],['deliveryDate','Delivery date'],['location','Location']];
+const specFields = [['boxLength','Outside length (mm)'],['boxWidth','Outside width (mm)'],['boxHeight','Outside height (mm)'],['flute','Flute'],['ply','Ply'],['paperCombination','Paper combination'],['joint','Joint'],['printing','Printing'],['colorCount','Number of colours'],['sheetWidth','Sheet width'],['sheetLength','Sheet length'],['score1','Scoring size 1'],['score2','Scoring size 2'],['score3','Scoring size 3'],['paperColor','Paper colour'],['deliveryMode','Delivery mode'],['startingTime','Starting time'],['endingTime','Ending time'],['currentPrice','Current price']];
+const headerFields = [['customerName','Customer'],['jobNo','Job number'],['jobDate','Job date'],['lpoNumber','PO number'],['lpoDate','PO date'],['deliveryDate','Delivery date'],['location','Location']];
 
 export default function GeneratedJobReview({ order, onSave, onClose }) {
   const [draft, setDraft] = useState(() => structuredClone(order));
