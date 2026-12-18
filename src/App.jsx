@@ -297,22 +297,24 @@ function openDocumentStore() {
 }
 
 async function saveDocument(id, file) {
-  const db = await openDocumentStore();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('documents', 'readwrite');
-    transaction.objectStore('documents').put({ id, name: file.name, type: file.type, blob: file });
-    transaction.oncomplete = () => { db.close(); resolve(); };
-    transaction.onerror = () => { db.close(); reject(transaction.error); };
+  const reader = new FileReader();
+  const dataUrl = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Could not read the selected file.'));
+    reader.readAsDataURL(file);
+  });
+  const dataBase64 = dataUrl.split(',')[1] || '';
+  await teamApi.uploadFile({
+    id,
+    name: file.name,
+    type: file.type || 'application/octet-stream',
+    dataBase64
   });
 }
 
 async function loadDocument(id) {
-  const db = await openDocumentStore();
-  return new Promise((resolve, reject) => {
-    const request = db.transaction('documents', 'readonly').objectStore('documents').get(id);
-    request.onsuccess = () => { db.close(); resolve(request.result || null); };
-    request.onerror = () => { db.close(); reject(request.error); };
-  });
+  const blob = await teamApi.loadFile(id);
+  return { id, name: '', type: blob.type, blob };
 }
 
 function suggestFieldsFromText(text) {
