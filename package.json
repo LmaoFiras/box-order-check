@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "start": "node server/index.mjs"
+    "start": "node --env-file=.env server/index.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
