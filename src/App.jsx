@@ -582,6 +582,10 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [isTeamAdminOpen, setIsTeamAdminOpen] = useState(false);
+  const [teamAdminError, setTeamAdminError] = useState('');
+  const [teamAdminBusy, setTeamAdminBusy] = useState(false);
   const orderSnapshotRef = useRef(null);
   const syncQueueRef = useRef(Promise.resolve());
   const [filter, setFilter] = useState('All orders');
@@ -966,6 +970,35 @@ export default function App() {
       setAuthError(error.message || 'Could not sign in.');
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function openTeamAdmin() {
+    setTeamAdminError('');
+    try {
+      const result = await teamApi.users();
+      setTeamMembers(result.users || []);
+      setIsTeamAdminOpen(true);
+    } catch (error) {
+      setTeamAdminError(error.message || 'Could not load employee accounts.');
+    }
+  }
+
+  async function handleCreateEmployee(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form).entries());
+    setTeamAdminBusy(true);
+    setTeamAdminError('');
+    try {
+      await teamApi.createUser({ name: values.name, email: values.email, password: values.password, role: values.role });
+      const result = await teamApi.users();
+      setTeamMembers(result.users || []);
+      form.reset();
+    } catch (error) {
+      setTeamAdminError(error.message || 'Could not create the employee account.');
+    } finally {
+      setTeamAdminBusy(false);
     }
   }
 
