@@ -41,7 +41,7 @@ export async function readPoWithAi({ filename, dataUrl, apiKey, model = 'gpt-4.1
   return extracted;
 }
 
-export function createAiHandler() {
+export function createAiHandler({ authorize } = {}) {
   let key = process.env.OPENAI_API_KEY || '';
   const send = (res, status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -50,6 +50,9 @@ export function createAiHandler() {
   return async function handle(req, res, next = () => send(res, 404, { error: 'Not found.' })) {
     const path = (req.url || '').split('?')[0];
     if (!path.startsWith('/api/ai/')) return next();
+    const user = authorize ? await authorize(req) : null;
+    if (!user) return send(res, 401, { error: 'Sign in to Boxline to use AI reading.' });
+    if (path === '/api/ai/config' && user.role !== 'admin') return send(res, 403, { error: 'Only an administrator can configure the AI key.' });
     if (path === '/api/ai/status' && req.method === 'GET') return send(res, 200, { configured: Boolean(key) });
     if (req.method !== 'POST' || !['/api/ai/config', '/api/ai/extract'].includes(path)) return send(res, 404, { error: 'Not found.' });
     if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(res, 403, { error: 'Use the local app.' });

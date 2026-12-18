@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { generateJob, splitJobCards, rebuildImportedCard, enforceDimensionRule, dimensionConflict, hasOrderDimensionConflict } from './generateJob.mjs';
 import { printSheetHtml } from './printLayout.mjs';
 import { readDocumentWithAi } from './aiClient.mjs';
 import AiReading from './AiReading.jsx';
+import { teamApi } from './teamClient.js';
 import { extractPoFromPdfPages } from './extractPo.mjs';
 import GeneratedJobReview from './GeneratedJobReview.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -74,7 +75,7 @@ const blankJobSpecs = () => Object.fromEntries(jobProductionFields.map(([key]) =
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
 const newLineId = () => globalThis.crypto?.randomUUID?.() || `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0';
+const OCR_LANGUAGE_PATH = '/tessdata';
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
@@ -286,32 +287,26 @@ function parseScannedProductLines(lines) {
   }).filter(item => item.description);
 }
 
-function openDocumentStore() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('boxline-document-store', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('documents', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
 
 async function saveDocument(id, file) {
-  const db = await openDocumentStore();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('documents', 'readwrite');
-    transaction.objectStore('documents').put({ id, name: file.name, type: file.type, blob: file });
-    transaction.oncomplete = () => { db.close(); resolve(); };
-    transaction.onerror = () => { db.close(); reject(transaction.error); };
+  const reader = new FileReader();
+  const dataUrl = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Could not read the selected file.'));
+    reader.readAsDataURL(file);
+  });
+  const dataBase64 = dataUrl.split(',')[1] || '';
+  await teamApi.uploadFile({
+    id,
+    name: file.name,
+    type: file.type || 'application/octet-stream',
+    dataBase64
   });
 }
 
 async function loadDocument(id) {
-  const db = await openDocumentStore();
-  return new Promise((resolve, reject) => {
-    const request = db.transaction('documents', 'readonly').objectStore('documents').get(id);
-    request.onsuccess = () => { db.close(); resolve(request.result || null); };
-    request.onerror = () => { db.close(); reject(request.error); };
-  });
+  const blob = await teamApi.loadFile(id);
+  return { id, name: '', type: blob.type, blob };
 }
 
 function suggestFieldsFromText(text) {
@@ -537,6 +532,9 @@ async function readDocument(file, onProgress) {
   }
   const worker = await createWorker('eng', 1, {
     langPath: OCR_LANGUAGE_PATH,
+    workerPath: '/tesseract/worker.min.js',
+    corePath: '/tesseract/core',
+    workerBlobURL: false,
     logger: message => onProgress?.(message.status, message.progress)
   });
   try {
@@ -570,12 +568,24 @@ async function readDocument(file, onProgress) {
 function Icon({ children }) { return <span className="icon" aria-hidden="true">{children}</span>; }
 
 export default function App() {
-  const [orders, setOrders] = useState(() => {
-    if (typeof window === 'undefined') return startingOrders;
-    try { return (JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders).map(rebuildImportedCard).map(enforceDimensionRule); }
-    catch { return startingOrders; }
-  });
-  const [selectedId, setSelectedId] = useState('PO-4821');
+  const [orders, setOrders] = useState([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [teamUser, setTeamUser] = useState(null);
+  const [authStatus, setAuthStatus] = useState('checking');
+  const [authError, setAuthError] = useState('');
+  const [serverInitialized, setServerInitialized] = useState(true);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [isTeamAdminOpen, setIsTeamAdminOpen] = useState(false);
+  const [teamAdminError, setTeamAdminError] = useState('');
+  const [teamAdminBusy, setTeamAdminBusy] = useState(false);
+  const orderSnapshotRef = useRef(null);
+  const syncQueueRef = useRef(Promise.resolve());
+  const syncInProgressRef = useRef(false);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -592,7 +602,97 @@ export default function App() {
   const [jobOrderDetails, setJobOrderDetails] = useState(blankJobDetails);
   const [orderTotals, setOrderTotals] = useState({ totalValue: '', tax: '', netTotal: '' });
   const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
-  useEffect(() => { window.localStorage.setItem('boxline.orders', JSON.stringify(orders)); }, [orders]);
+  async function openTeamWorkspace(user) {
+    const result = await teamApi.orders();
+    const loaded = (result.orders || []).map(rebuildImportedCard).map(enforceDimensionRule);
+    orderSnapshotRef.current = JSON.parse(JSON.stringify(loaded));
+    setOrders(loaded);
+    setSelectedId(loaded[0]?.id || '');
+    setTeamUser(user);
+    setWorkspaceReady(true);
+    setAuthStatus('ready');
+  }
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const health = await teamApi.health();
+        if (!active) return;
+        setServerInitialized(Boolean(health.initialized));
+        try {
+          const session = await teamApi.me();
+          if (active) await openTeamWorkspace(session.user);
+        } catch (error) {
+          if (error.status !== 401) throw error;
+          if (active) setAuthStatus('signedOut');
+        }
+      } catch (error) {
+        if (active) {
+          setAuthError(error.message || 'Cannot connect to the Boxline server.');
+          setAuthStatus('unavailable');
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceReady || !teamUser) return;
+    const next = JSON.parse(JSON.stringify(orders));
+    syncQueueRef.current = syncQueueRef.current.then(async () => {
+      syncInProgressRef.current = true;
+      try {
+        const previous = orderSnapshotRef.current || [];
+        const previousById = new Map(previous.map(order => [order.id, order]));
+        const nextById = new Map(next.map(order => [order.id, order]));
+        for (const order of next) {
+          const old = previousById.get(order.id);
+          if (!old) await teamApi.createOrder(order);
+          else if (JSON.stringify(old) !== JSON.stringify(order)) await teamApi.updateOrder(order);
+        }
+        for (const old of previous) {
+          if (!nextById.has(old.id)) await teamApi.deleteOrder(old.id);
+        }
+        orderSnapshotRef.current = next;
+        setSyncError('');
+      } finally {
+        syncInProgressRef.current = false;
+      }
+    }).catch(error => {
+      syncInProgressRef.current = false;
+      setSyncError(error.message || 'Could not sync changes to the office server.');
+    });
+  }, [orders, workspaceReady, teamUser]);
+
+  useEffect(() => {
+    if (!workspaceReady || !teamUser) return;
+    let active = true;
+    const refreshOrders = async () => {
+      if (syncInProgressRef.current) return;
+      try {
+        const result = await teamApi.orders();
+        if (!active || syncInProgressRef.current) return;
+        const remote = (result.orders || []).map(rebuildImportedCard).map(enforceDimensionRule);
+        const baseline = orderSnapshotRef.current || [];
+        const local = ordersRef.current;
+        const localUnchanged = JSON.stringify(local) === JSON.stringify(baseline);
+        const remoteChanged = JSON.stringify(remote) !== JSON.stringify(baseline);
+        if (remoteChanged && localUnchanged) {
+          orderSnapshotRef.current = JSON.parse(JSON.stringify(remote));
+          setOrders(remote);
+          setSelectedId(current => remote.some(order => order.id === current) ? current : (remote[0]?.id || ''));
+          setSyncError('');
+        } else if (remoteChanged && !localUnchanged) {
+          setSyncError('Another employee has updated orders. Your unsaved changes were kept; refresh after saving your work.');
+        }
+      } catch (error) {
+        if (active) setSyncError(error.message || 'Could not refresh orders from the office server.');
+      }
+    };
+    const timer = window.setInterval(refreshOrders, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [workspaceReady, teamUser]);
   const selected = orders.find(order => order.id === selectedId) || orders[0];
   const visibleOrders = useMemo(() => orders.filter(order => {
     const matchesFilter = filter === 'All orders' || (filter === 'Needs review' ? order.status === 'Needs review' : order.status === filter);
@@ -601,6 +701,7 @@ export default function App() {
   }), [orders, filter, query]);
 
   useEffect(() => {
+    if (!selected) return;
     let active = true;
     const urls = {};
     setStoredDocumentUrls({});
@@ -622,7 +723,7 @@ export default function App() {
     }
     loadUrls().catch(() => {});
     return () => { active = false; Object.values(urls).forEach(URL.revokeObjectURL); };
-  }, [selected.id, selected.attachments, selected.lineItems]);
+  }, [selected?.id, selected?.attachments, selected?.lineItems]);
 
   async function handleDocumentUpload(prefix, event) {
     const file = event.currentTarget.files?.[0];
@@ -731,6 +832,7 @@ export default function App() {
   }
 
   function updateStatus(status) {
+    if (teamUser?.role === 'operator') return;
     if (status === 'Approved' && hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
     setOrders(current => current.map(order => order.id === selected.id ? enforceDimensionRule({ ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) }) : order));
   }
@@ -883,25 +985,159 @@ export default function App() {
     setReadStatus(current => { const next = { ...current }; delete next[`artwork:${lineId}`]; return next; });
   }
 
+  async function handleTeamSignIn(event) {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      if (!serverInitialized) {
+        await teamApi.bootstrap({
+          setupToken: values.setupToken,
+          name: values.name,
+          email: values.email,
+          password: values.password
+        });
+        setServerInitialized(true);
+      }
+      const result = await teamApi.login(values.email, values.password);
+      await openTeamWorkspace(result.user);
+    } catch (error) {
+      setAuthError(error.message || 'Could not sign in.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function openTeamAdmin() {
+    setTeamAdminError('');
+    try {
+      const result = await teamApi.users();
+      setTeamMembers(result.users || []);
+      setIsTeamAdminOpen(true);
+    } catch (error) {
+      setTeamAdminError(error.message || 'Could not load employee accounts.');
+    }
+  }
+
+  async function handleCreateEmployee(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form).entries());
+    setTeamAdminBusy(true);
+    setTeamAdminError('');
+    try {
+      await teamApi.createUser({ name: values.name, email: values.email, password: values.password, role: values.role });
+      const result = await teamApi.users();
+      setTeamMembers(result.users || []);
+      form.reset();
+    } catch (error) {
+      setTeamAdminError(error.message || 'Could not create the employee account.');
+    } finally {
+      setTeamAdminBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    try { await teamApi.logout(); } catch {}
+    setTeamUser(null);
+    setWorkspaceReady(false);
+    setOrders([]);
+    setSelectedId('');
+    setAuthStatus('signedOut');
+    orderSnapshotRef.current = null;
+  }
+
+  if (authStatus === 'checking') {
+    return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">B</div><h1>Opening Boxline</h1><p>Connecting to your office workspace…</p></div></div>;
+  }
+
+  if (authStatus !== 'ready') {
+    return <div className="auth-screen"><form className="auth-card" onSubmit={handleTeamSignIn}>
+      <div className="brand-mark">B</div><span className="eyebrow">BOXLINE · OFFICE WORKSPACE</span>
+      <h1>{serverInitialized ? 'Welcome back' : 'Set up your workspace'}</h1>
+      <p>{serverInitialized ? 'Sign in with your employee account.' : 'Create the first administrator account for this Boxline server.'}</p>
+      {!serverInitialized && <><label>Your name<input name="name" autoComplete="name" required placeholder="Full name" /></label><label>One-time setup token<input name="setupToken" type="password" required autoComplete="off" placeholder="Server setup token" /></label></>}
+      <label>Email address<input name="email" type="email" required autoComplete="username" placeholder="name@company.com" /></label>
+      <label>Password<input name="password" type="password" required minLength={12} autoComplete={serverInitialized ? 'current-password' : 'new-password'} placeholder="At least 12 characters" /></label>
+      {authError && <p className="auth-error" role="alert">{authError}</p>}
+      <button className="primary-button auth-submit" type="submit" disabled={authBusy}>{authBusy ? 'Please wait…' : serverInitialized ? 'Sign in' : 'Create administrator'}</button>
+      {authStatus === 'unavailable' && <p className="auth-help">The Boxline server could not be reached. Check that the office server is running.</p>}
+    </form></div>;
+  }
+
+  if (!selected) {
+    return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div><div className="sidebar-bottom"><div className="user-card"><div className="avatar">{(teamUser?.name || 'U').slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{teamUser?.role}</small></div></div><button className="nav-item" onClick={handleSignOut}>Sign out</button></div></aside><main className="main"><header className="topbar"><div className="breadcrumbs">Workspace <span>›</span><b>Order desk</b></div><div className="top-actions"><span className="sync"><i /> Connected to office server</span></div></header><section className="empty-workspace"><span className="eyebrow">ORDER CONTROL</span><h1>No orders yet</h1><p>Your shared workspace is ready. Upload the first customer purchase order to generate a job card.</p><label className="upload-button empty-upload" htmlFor="first-po">Choose purchase order</label><input id="first-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" onChange={generateFromPurchaseOrder} />{intakeBusy && <p>Reading purchase order…</p>}{intakeError && <p className="auth-error">{intakeError}</p>}</section></main></div>;
+  }
+
   return (
-    <div className="app-shell">
+    <>
+    <div className="mobile-monitor">
+      <header className="mobile-monitor-header">
+        <div><div className="mobile-brand"><span className="brand-mark">B</span><b>boxline</b></div><small>OWNER MONITORING · {teamUser?.name}</small></div>
+        <button onClick={handleSignOut}>Sign out</button>
+      </header>
+      {syncError && <div className="mobile-sync-error">{syncError}</div>}
+      <div className="mobile-monitor-stats">
+        <div><b>{orders.length}</b><small>Total orders</small></div>
+        <div><b>{orders.filter(order => order.status === 'Needs review').length}</b><small>Needs review</small></div>
+        <div><b>{orders.filter(order => order.status === 'In production').length}</b><small>In production</small></div>
+      </div>
+      <section className="mobile-order-section">
+        <div className="mobile-section-title"><h2>Orders</h2><span>{visibleOrders.length} shown</span></div>
+        <input className="mobile-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search customer or order…" />
+        <div className="mobile-order-list">
+          {visibleOrders.map(order => <button key={order.id} className={order.id === selected.id ? 'mobile-order-card selected' : 'mobile-order-card'} onClick={() => setSelectedId(order.id)}>
+            <div><b>{order.customer || 'Unnamed customer'}</b><span>{order.id}</span></div>
+            <div className="mobile-order-meta"><span className={'mobile-status status-' + String(order.status || '').toLowerCase().replace(/\s+/g, '-')}>{order.status}</span><small>Due {order.due || '—'}</small></div>
+          </button>)}
+          {!visibleOrders.length && <p className="mobile-empty">No matching orders.</p>}
+        </div>
+      </section>
+      <section className="mobile-order-detail">
+        <div className="mobile-section-title"><h2>Order details</h2><span>{selected.id}</span></div>
+        <div className="mobile-detail-grid">
+          <div><small>Customer</small><b>{selected.customer || '—'}</b></div>
+          <div><small>Supplier</small><b>{selected.supplier || '—'}</b></div>
+          <div><small>Status</small><b>{selected.status || '—'}</b></div>
+          <div><small>Delivery date</small><b>{selected.jobOrderDetails?.deliveryDate || selected.due || '—'}</b></div>
+          <div><small>Contact</small><b>{selected.companyContact || '—'}</b></div>
+          <div><small>Salesperson</small><b>{selected.salesperson || '—'}</b></div>
+          <div className="mobile-wide"><small>Delivery address</small><b>{selected.deliveryAddress || '—'}</b></div>
+        </div>
+        {selected.attachments?.po && storedDocumentUrls.po && <a className="mobile-document-link" href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open original purchase order ↗</a>}
+        <h3>Product specifications</h3>
+        {(orderLineItems(selected) || []).map((line, index) => <div className="mobile-product-card" key={line.lineId || index}>
+          <b>{line.po?.description || line.job?.description || 'Product line ' + (index + 1)}</b>
+          <div><span>PO dimensions</span><strong>{line.po?.size || '—'}</strong></div>
+          <div><span>Job dimensions</span><strong>{line.job?.size || '—'}</strong></div>
+          <div><span>Board / material</span><strong>{line.job?.board || line.po?.board || '—'}</strong></div>
+          <div><span>Quantity</span><strong>{line.job?.quantity || line.po?.quantity || '—'}</strong></div>
+        </div>)}
+        {selected.issues?.length > 0 && <div className="mobile-issues"><b>Items requiring attention</b>{selected.issues.map((issue, index) => <p key={index}>{issue}</p>)}</div>}
+      </section>
+      <footer className="mobile-monitor-footer">BOXLINE · PRIVATE OFFICE WORKSPACE</footer>
+    </div>
+    <div className="app-shell desktop-workspace">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <button className="nav-item active"><Icon>▦</Icon> Order desk <span className="nav-count">{orders.filter(o => o.status === 'Needs review').length}</span></button>
+        {['admin', 'manager'].includes(teamUser?.role) && <button className="nav-item" onClick={openTeamAdmin}><Icon>♙</Icon> Employees</button>}
         <button className="nav-item"><Icon>◫</Icon> Production board</button>
         <button className="nav-item"><Icon>▤</Icon> Customers</button>
         <div className="sidebar-bottom">
           <div className="company-card"><span className="online-dot" /> <div><b>{selected.customer || 'Company details'}</b><small>Contact: {selected.companyContact || 'not entered'}</small><small>TRN: {selected.companyTrn || 'not entered'}</small></div></div>
-          <div className="user-card"><div className="avatar">AM</div><div><b>Alex Morgan</b><small>Order checker</small></div><span className="more">···</span></div>
+          <div className="user-card"><div className="avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{teamUser?.role}</small></div><button className="more" onClick={handleSignOut}>Sign out</button></div>
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
           <div className="breadcrumbs">Operations <span>/</span> <b>Order desk</b></div>
-          <div className="top-actions"><span className="sync"><i /> All changes saved</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">AM</div></div>
+          <div className="top-actions"><span className="sync"><i /> Office server · 5-second refresh</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div></div>
         </header>
+        {syncError && <div className="sync-error" role="alert">{syncError}</div>}
 
         <section className="page">
           <div className="page-heading">
@@ -972,13 +1208,29 @@ export default function App() {
               <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
-              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
-                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
+              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div><span><b>Signed in as {teamUser?.name}</b><small>{teamUser?.role} · Office workspace</small></span></div>
+                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? (teamUser?.role === 'operator' ? <div className="approved-label">Awaiting manager approval</div> : <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div>) : <div className="approved-label">✓ {selected.status}</div>}
               </div>
             </section>
           </div>
-          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> DEMO DATA — saved in this browser only</span></footer>
+          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> OFFICE SERVER · {teamUser?.role?.toUpperCase()}</span></footer>
         </section>
+        {isTeamAdminOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsTeamAdminOpen(false); }}>
+          <div className="order-modal team-admin-modal" role="dialog" aria-modal="true" aria-labelledby="team-admin-title">
+            <div className="modal-heading"><div><span className="eyebrow">WORKSPACE ACCESS</span><h2 id="team-admin-title">Employee accounts</h2><p>Each employee signs in with their own account.</p></div><button className="modal-close" type="button" onClick={() => setIsTeamAdminOpen(false)} aria-label="Close">×</button></div>
+            <div className="team-member-list">{teamMembers.map(member => <div className="team-member-row" key={member.id}><div className="avatar">{member.name.slice(0,2).toUpperCase()}</div><div><b>{member.name}</b><small>{member.email}</small></div><span className="team-role">{member.role}</span><span className={member.active ? 'member-active' : 'member-inactive'}>{member.active ? 'Active' : 'Disabled'}</span></div>)}</div>
+            {teamUser?.role === 'admin' ? <form className="team-create-form" onSubmit={handleCreateEmployee}>
+              <h3>Add an employee</h3>
+              <label>Full name<input name="name" required maxLength={100} placeholder="Employee name" /></label>
+              <label>Email address<input name="email" type="email" required placeholder="employee@company.com" /></label>
+              <label>Temporary password<input name="password" type="password" minLength={12} required placeholder="At least 12 characters" /></label>
+              <label>Role<select name="role" defaultValue="operator"><option value="operator">Operator</option><option value="manager">Manager</option></select></label>
+              {teamAdminError && <p className="auth-error" role="alert">{teamAdminError}</p>}
+              <button className="primary-button" type="submit" disabled={teamAdminBusy}>{teamAdminBusy ? 'Creating…' : 'Create employee account'}</button>
+            </form> : <p className="modal-note">Only an administrator can create employee accounts.</p>}
+            {teamAdminError && teamUser?.role !== 'admin' && <p className="auth-error">{teamAdminError}</p>}
+          </div>
+        </div>}
         {reviewGenerated && <GeneratedJobReview key={selected.id} order={selected} onClose={() => setReviewGenerated(false)} onSave={updated => {
           setOrders(current => current.map(order => order.id === updated.id ? updated : order));
           setReviewGenerated(false);
@@ -986,7 +1238,7 @@ export default function App() {
         {isAddOpen && <div className="modal-backdrop" onMouseDown={event => { if (!intakeBusy && event.target === event.currentTarget) setIsAddOpen(false); }}>
           <div className="order-modal intake-modal" role="dialog" aria-modal="true" aria-labelledby="intake-title">
             <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2 id="intake-title">Generate a job card</h2><p>Upload the customer purchase order. Boxline will extract its details and create the job card automatically.</p></div><button className="modal-close" type="button" disabled={intakeBusy} onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
-              <AiReading enabled={useAi} setEnabled={setUseAi} />
+              <AiReading enabled={useAi} setEnabled={setUseAi} canConfigure={teamUser?.role === "admin"} />
               <section className="upload-card">
               <div className="upload-card-heading"><div><b>Customer purchase order</b><small>PDF, image, XLSX or CSV</small></div><label className="upload-button" htmlFor="generate-po">{intakeBusy ? 'Reading…' : 'Choose PO'}</label>
                 <input id="generate-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" disabled={intakeBusy} onChange={generateFromPurchaseOrder} />
@@ -999,6 +1251,7 @@ export default function App() {
         </div>}
       </main>
     </div>
+    </>
   );
 }
 
