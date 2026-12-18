@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "start": "node --env-file=.env server/index.mjs"
+    "start": "node --env-file=.env server/index.mjs",
+    "predev": "node scripts/copy-ocr-assets.mjs",
+    "prebuild": "node scripts/copy-ocr-assets.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
