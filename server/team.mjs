@@ -5,7 +5,8 @@ import path from 'node:path';
 
 const scrypt = promisify(scryptCallback);
 const SESSION_MS = 8 * 60 * 60 * 1000;
-const MAX_BODY = 28 * 1024 * 1024;
+const MAX_BODY = 32 * 1024 * 1024;
+const MAX_FILE = 20 * 1024 * 1024;
 const ROLES = new Set(['admin', 'manager', 'operator']);
 
 const json = (res, status, value, headers = {}) => {
@@ -34,7 +35,7 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
   async function readStore() {
     try { return JSON.parse(await readFile(storePath, 'utf8')); }
     catch (error) {
-      if (error.code === 'ENOENT') return { users: [], orders: [], events: [] };
+      if (error.code === 'ENOENT') return { users: [], orders: [], events: [], files: [] };
       throw error;
     }
   }
@@ -168,6 +169,52 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
           return cleanUser(entry);
         });
         return json(res, 201, { user: created });
+      }
+
+      if (route === '/files' && method === 'POST') {
+        const data = await body(req);
+        const id = String(data.id || '');
+        const fileName = safeName(data.name || 'upload');
+        const type = String(data.type || 'application/octet-stream').toLowerCase();
+        const allowed = new Set([
+          'application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'text/csv', 'application/vnd.ms-excel', 'application/octet-stream'
+        ]);
+        if (!/^[a-zA-Z0-9._:-]{1,180}$/.test(id) || !allowed.has(type) || typeof data.dataBase64 !== 'string' ||
+            !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data.dataBase64)) {
+          return json(res, 400, { error: 'The uploaded file details are invalid.' });
+        }
+        const buffer = Buffer.from(data.dataBase64, 'base64');
+        if (!buffer.length || buffer.length > MAX_FILE) return json(res, 413, { error: 'Files must be smaller than 20 MB.' });
+        const saved = await mutateStore(async store => {
+          const existing = store.files.find(file => file.id === id);
+          if (existing) return existing;
+          await mkdir(filesDir, { recursive: true });
+          const diskName = randomBytes(20).toString('hex');
+          await writeFile(path.join(filesDir, diskName), buffer, { flag: 'wx', mode: 0o600 });
+          const record = { id, diskName, name: fileName, type, size: buffer.length, uploadedBy: user.id, uploadedAt: new Date().toISOString() };
+          store.files.push(record);
+          return record;
+        });
+        return json(res, 201, { file: { id: saved.id, name: saved.name, type: saved.type, size: saved.size } });
+      }
+
+      const fileMatch = route.match(/^\\/files\\/([^/]+)$/);
+      if (fileMatch && method === 'GET') {
+        const id = decodeURIComponent(fileMatch[1]);
+        const store = await readStore();
+        const file = store.files.find(entry => entry.id === id);
+        if (!file) return json(res, 404, { error: 'File not found.' });
+        const content = await readFile(path.join(filesDir, file.diskName));
+        res.writeHead(200, {
+          'Content-Type': file.type,
+          'Content-Length': content.length,
+          'Content-Disposition': `inline; filename="${safeName(file.name)}"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        return res.end(content);
       }
 
       if (route === '/orders' && method === 'GET') {
