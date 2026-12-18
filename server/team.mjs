@@ -185,7 +185,7 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
         const allowed = new Set([
           'application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif',
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'text/csv', 'application/vnd.ms-excel', 'application/octet-stream'
+          'text/csv', 'application/vnd.ms-excel', 'application/vnd.ms-excel.sheet.macroenabled.12', 'application/octet-stream', 'image/tiff', 'image/bmp'
         ]);
         if (!/^[a-zA-Z0-9._:-]{1,180}$/.test(id) || !allowed.has(type) || typeof data.dataBase64 !== 'string' ||
             !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data.dataBase64)) {
@@ -194,13 +194,13 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
         const buffer = Buffer.from(data.dataBase64, 'base64');
         if (!buffer.length || buffer.length > MAX_FILE) return json(res, 413, { error: 'Files must be smaller than 20 MB.' });
         const saved = await mutateStore(async store => {
-          const existing = store.files.find(file => file.id === id);
-          if (existing) return existing;
           await mkdir(filesDir, { recursive: true });
-          const diskName = randomBytes(20).toString('hex');
-          await writeFile(path.join(filesDir, diskName), buffer, { flag: 'wx', mode: 0o600 });
+          const existing = store.files.find(file => file.id === id);
+          const diskName = existing?.diskName || randomBytes(20).toString('hex');
+          await writeFile(path.join(filesDir, diskName), buffer, { mode: 0o600 });
           const record = { id, diskName, name: fileName, type, size: buffer.length, uploadedBy: user.id, uploadedAt: new Date().toISOString() };
-          store.files.push(record);
+          if (existing) Object.assign(existing, record);
+          else store.files.push(record);
           return record;
         });
         return json(res, 201, { file: { id: saved.id, name: saved.name, type: saved.type, size: saved.size } });
