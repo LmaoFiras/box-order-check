@@ -56,6 +56,9 @@ export function generateJob({ result, suggestions, id, now = new Date() }) {
     const prefix = `Line ${index + 1}: `;
     if (!po.description) issues.push(prefix + 'description is missing.');
     if (!boxDimensions) issues.push(prefix + 'three box dimensions in mm are not clearly specified.');
+    if (boxDimensions && Number(boxDimensions[1]) < Number(boxDimensions[2])) {
+      issues.push(prefix + 'width exceeds length. Resolve the dimensions before approval.');
+    }
     if (boxDimensions && !/\b(?:OD|outer|outside|external)\b/i.test(po.description)) issues.push(prefix + 'confirm whether the box dimensions are outside dimensions.');
     if (!board) issues.push(prefix + 'board specification is missing.');
     if (!Number.isFinite(number(po.quantity)) || number(po.quantity) <= 0) issues.push(prefix + 'quantity is missing or invalid.');
@@ -105,7 +108,16 @@ export function validateReviewedJob(job) {
     if (![spec.boxLength, spec.boxWidth, spec.boxHeight].every(v => Number.isFinite(number(v)) && number(v) > 0)) {
       issues.push(prefix + 'three outside box dimensions are required.');
     }
+    if (number(spec.boxWidth) > number(spec.boxLength)) {
+      issues.push(prefix + 'production width exceeds length. Resolve the dimensions before approval.');
+    }
+    const poDimensions = clean(po.size).match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*mm$/i);
+    if (poDimensions && Number(poDimensions[2]) > Number(poDimensions[1])) {
+      issues.push(prefix + 'PO width exceeds length. Resolve the dimensions before approval.');
+    }
+    if (line.referenceConflict && !line.designConfirmed) issues.push(prefix + 'confirm the conflicting design against the source and reference.');
     for (const [key, label] of [['board', 'board'], ['flute', 'flute'], ['ply', 'ply'], ['printing', 'printing'], ['joint', 'joint'], ['paperCombination', 'paper combination']]) {
+      if (line.productionReference?.allowedBlankFields?.includes(key)) continue;
       if (!clean(spec[key])) issues.push(prefix + label + ' is missing.');
     }
     if (![spec.sheetWidth, spec.sheetLength, spec.score1, spec.score2, spec.score3].every(v => number(v) > 0)) {
@@ -127,6 +139,27 @@ export function validateReviewedJob(job) {
   }
   if (job.totalValue && subtotal && Math.abs(number(job.totalValue) - subtotal) > 0.02) issues.push('PO subtotal does not match the line amounts.');
   return issues;
+}
+
+export function enforceDimensionRule(order) {
+  const parse = value => {
+    const match = clean(value).match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*mm$/i);
+    return match ? [Number(match[1]), Number(match[2])] : null;
+  };
+  const lines = order.lineItems || [{ po: order.po, job: order.job }];
+  const problems = [];
+  lines.forEach((line, index) => {
+    const spec = line.job || {};
+    const dimensions = [
+      [number(spec.boxLength), number(spec.boxWidth)],
+      parse(spec.size), parse(line.po?.size)
+    ];
+    if (dimensions.some(pair => pair && Number.isFinite(pair[0]) && Number.isFinite(pair[1]) && pair[1] > pair[0])) {
+      problems.push('Line ' + (index + 1) + ': width exceeds length. Resolve the dimensions before approval.');
+    }
+  });
+  return problems.length ? { ...order, status: 'Needs review', risk: 'high',
+    issues: [...new Set([...(order.issues || []), ...problems])] } : order;
 }
 
 export function splitJobCards(job) {
