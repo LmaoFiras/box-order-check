@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateJob, splitJobCards, validateReviewedJob, enforceDimensionRule, rebuildImportedCard } from '../src/generateJob.mjs';
+import { generateJob, splitJobCards, validateReviewedJob, enforceDimensionRule, rebuildImportedCard, dimensionConflict, hasOrderDimensionConflict } from '../src/generateJob.mjs';
 import { printSheetHtml } from '../src/printLayout.mjs';
 
 const po = { customer: 'Example', poNumber: 'PO-1', deliveryDate: 'Today', lineItems: [
@@ -15,6 +15,19 @@ test('width greater than length blocks approval, including old orders', () => {
   assert.equal(enforceDimensionRule({ ...order, status: 'Approved' }).status, 'Needs review');
   Object.assign(order.lineItems[0].job, { boxLength: '80', boxWidth: '80' });
   assert.ok(!validateReviewedJob(order).some(issue => issue.includes('width exceeds length')));
+});
+test('live dimension checks distinguish PO and production and clear when corrected', () => {
+  const order = card();
+  const line = order.lineItems[0];
+  line.job.boxLength = '70';
+  assert.deepEqual(dimensionConflict(line), { production: true, po: false });
+  assert.equal(hasOrderDimensionConflict(order), true);
+  line.job.boxLength = '100';
+  assert.equal(hasOrderDimensionConflict(order), false);
+  line.po.size = '70 x 80 x 60 mm';
+  assert.deepEqual(dimensionConflict(line), { production: false, po: true });
+  line.po.size = '80 x 80 x 60 mm';
+  assert.equal(hasOrderDimensionConflict(order), false);
 });
 test('old imported specifications are removed from the active draft', () => {
   const order = card();
