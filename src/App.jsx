@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { generateJob } from './generateJob.mjs';
+import { extractPoFromPdfPages } from './extractPo.mjs';
 import GeneratedJobReview from './GeneratedJobReview.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -521,10 +522,14 @@ async function readDocument(file, onProgress) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
       const lines = pdfLayoutLines(page, content.items);
-      pages.push({ page, lines, text: lines.join('\n') });
+      pages.push({ page, items: content.items, lines, text: lines.join('\n') });
     }
     const searchableText = pages.map(item => item.text).join('\n').trim();
-    if (searchableText.length >= 40) return { text: searchableText, method: 'PDF text', confidence: null, lineItems: parsePurchaseOrderItems(pages.flatMap(item => item.lines)) };
+    if (searchableText.length >= 40) {
+      const extractedPo = extractPoFromPdfPages(pages.map(p => p.items));
+      return { text: searchableText, method: 'PDF text', confidence: null, extractedPo,
+        lineItems: extractedPo?.lineItems?.length ? extractedPo.lineItems : parsePurchaseOrderItems(pages.flatMap(item => item.lines)) };
+    }
   }
   const worker = await createWorker('eng', 1, {
     langPath: OCR_LANGUAGE_PATH,
@@ -631,7 +636,8 @@ export default function App() {
           setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading text ${Math.round(progress * 100)}%` }));
         }
       });
-      const suggestions = suggestFieldsFromText(result.text);
+      const suggestions = { ...suggestFieldsFromText(result.text),
+        ...Object.fromEntries(Object.entries(result.extractedPo || {}).filter(([key, value]) => key !== 'lineItems' && value)) };
       const extractedJob = prefix === 'job' ? result.jobOrderDetails ? { header: result.jobOrderDetails, line: {} } : parseJobOrderText(result.text) : null;
       if (extractedJob) {
         setJobOrderDetails(current => Object.fromEntries(jobHeaderFields.map(([key]) => [key, current[key] || extractedJob.header[key] || ''])));
@@ -691,7 +697,8 @@ export default function App() {
           setReadStatus({ po: `Reading scanned text ${Math.round(progress * 100)}%` });
         }
       });
-      const suggestions = suggestFieldsFromText(result.text);
+      const suggestions = { ...suggestFieldsFromText(result.text),
+        ...Object.fromEntries(Object.entries(result.extractedPo || {}).filter(([key, value]) => key !== 'lineItems' && value)) };
       const id = `JOB-${Date.now().toString(36).toUpperCase()}-${newLineId().slice(-6).toUpperCase()}`;
       const job = generateJob({ result, suggestions, id });
       const duplicate = job.jobOrderDetails.lpoNumber && orders.some(order =>
