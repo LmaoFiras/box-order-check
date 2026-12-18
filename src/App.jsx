@@ -75,7 +75,7 @@ const blankJobSpecs = () => Object.fromEntries(jobProductionFields.map(([key]) =
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
 const newLineId = () => globalThis.crypto?.randomUUID?.() || `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0';
+const OCR_LANGUAGE_PATH = '/tessdata';
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
@@ -287,14 +287,6 @@ function parseScannedProductLines(lines) {
   }).filter(item => item.description);
 }
 
-function openDocumentStore() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('boxline-document-store', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('documents', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
 
 async function saveDocument(id, file) {
   const reader = new FileReader();
@@ -540,6 +532,9 @@ async function readDocument(file, onProgress) {
   }
   const worker = await createWorker('eng', 1, {
     langPath: OCR_LANGUAGE_PATH,
+    workerPath: '/tesseract/worker.min.js',
+    corePath: '/tesseract/core',
+    workerBlobURL: false,
     logger: message => onProgress?.(message.status, message.progress)
   });
   try {
