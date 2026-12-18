@@ -7,23 +7,24 @@ export function printSheetHtml(order) {
   const line = order.lineItems?.[0] || {};
   const j = line.job || {};
   const p = line.po || {};
+  const outsideKnown = line.outsideConfirmed || /\b(?:OD|outer|outside|external)\b/i.test(p.description || '');
   const parts = ['<svg xmlns="http://www.w3.org/2000/svg" class="excel-job-sheet" viewBox="0 0 1600 1466" role="img" aria-label="Job card print sheet">',
     '<rect width="1600" height="1466" fill="#fafafa"/>'];
   const rule = (x1,y1,x2,y2, color='#cfcfcf', width=1) =>
     parts.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+width+'"/>');
   const box = (x,y,w,height) => parts.push('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+height+'" fill="none" stroke="#222" stroke-width="1.5"/>');
   const label = (x,y,value,{center=false, normal=false, underline=false, size=28, fit=0}={}) => {
-    if (value === undefined || value === null || value === '') return;
+    if (value === undefined || value === null || value === '' || value === false) return;
     parts.push('<text x="'+x+'" y="'+y+'" font-family="Arial, sans-serif" font-size="'+size+'" font-weight="'+(normal?'400':'700')+'" fill="#111" dominant-baseline="middle" text-anchor="'+(center?'middle':'start')+'"'+(underline?' text-decoration="underline"':'')+(fit && String(value).length > 44 ? ' textLength="'+fit+'" lengthAdjust="spacingAndGlyphs"' : '')+'>'+escape(value)+'</text>');
   };
   for (const y of [0,45,90,135,180,225,270,315,360,400,440,480,525,570,612,657,702,790,835,879,924,969,1014,1059,1104,1149,1194,1239,1284,1329,1374,1419,1465]) rule(0,y,1600,y);
   for (const x of [0,272,533,671,805,903,1062,1304,1487,1599]) rule(x,135,x,1465);
   rule(0,135,1600,135,'#222',1.5);
-  label(800,24,'PURE PACK BOXES IND LLC',{center:true,underline:true,size:30});
-  label(800,69,'Sharjah, UAE',{center:true,underline:true,size:30});
+  label(800,24,order.supplier,{center:true,underline:true,size:30});
+  label(800,69,order.supplierLocation,{center:true,underline:true,size:30});
   label(800,113,'JOB CARD',{center:true,underline:true,size:30});
-  label(5,203,'Customer name  :'); label(278,203,h.customerName || order.customer);
-  label(1067,203,'Job No  :'); label(1310,203,h.jobNo || order.id);
+  label(5,203,'Customer name  :'); label(278,203,h.customerName);
+  label(1067,203,'Job No  :'); label(1310,203,h.jobNo);
   label(5,294,'LPO NO          :'); label(278,294,h.lpoNumber);
   label(676,294,'LPO Date :'); label(842,294,h.lpoDate);
   label(1067,294,'Date     :'); label(1310,294,h.jobDate);
@@ -37,7 +38,7 @@ export function printSheetHtml(order) {
   if (current) lines.push(current);
   label(278,382,lines[0] || '',{fit:765});
   if (lines[1]) label(278,421,lines.slice(1).join(' '),{size:26});
-  else label(278,421,'OD Size :- '+[j.boxLength,j.boxWidth,j.boxHeight].filter(Boolean).join('X')+' MM');
+  else if (p.size) label(278,421,(line.outsideConfirmed || /\b(?:OD|outer|outside|external)\b/i.test(p.description || '') ? 'OD Size :- ' : 'PO Size :- ')+p.size);
   label(278,460,'Item Code :- '+(p.itemCode || j.itemCode || ''));
   label(1067,382,'Location :'); label(1310,382,h.location);
   label(5,505,'Delivery Date  :'); label(278,505,h.deliveryDate || order.due);
@@ -56,7 +57,7 @@ export function printSheetHtml(order) {
    box(x,657,w,133); rule(x,702,x+w,702,'#222',1.5);
    label(x+w/2,680,title,{center:true}); label(x+w/2,748,value,{center:true,size:30});
  }
- label(5,726,'Box Size   MM'); label(5,771,'OD :');
+ label(5,726,'Box Size   MM'); label(5,771,outsideKnown ? 'OD :' : 'PO :');
  label(5,813,'Sheet Size  :'); box(533,790,138,45); box(671,790,134,45);
  label(602,813,j.sheetWidth,{center:true}); label(738,813,j.sheetLength,{center:true});
  label(908,768,'SCORING SIZE');
