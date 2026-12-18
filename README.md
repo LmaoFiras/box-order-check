@@ -1,16 +1,18 @@
 # Boxline — Order Control
 
-A desktop-friendly order intake and verification prototype for packaging-box production.
+Boxline creates a job card from a customer purchase order. Select **Add purchase order**, then choose a PDF, image, XLSX or CSV. Extraction and card generation start automatically. The original PO is stored with the card in the browser.
 
-## Current prototype
+## Review and production
 
-The order desk supports manual entry and PDF/photo uploads for purchase orders and job cards. It reads text PDFs directly and uses English OCR for scanned PDFs and images. For supported layouts it can suggest the buyer company, supplier, company contact number, company and supplier TRNs, PO number, due date, payment terms in days, and multiple product lines.
+The generated card carries the extracted customer, PO reference, delivery date and product lines. It copies available dimensions, board and quantity into the job card. Printing, joint and paper combination are populated when explicitly labeled in the source. Unknown specifications are left blank.
 
-Each PO line includes item code, description, dimensions, board, printing, quantity, rate, and amount. Each line has its own job-card details and its own artwork/design attachment. The app compares production details line by line, checks quantity × rate against line amount, compares the sum of line amounts with the PO total, records tax, and calculates the net total. Missing information or differences are held for human review.
+Cards with missing specifications, ambiguous outside dimensions, low OCR confidence or detected arithmetic discrepancies are marked **Needs review**. Use **Review / edit card** to correct extraction or add production specifications. Saving a reviewed card requires confirmation against the original PO and passes the available checks. A generated card is not a production release.
 
-Extracted values are suggestions and staff should confirm them against the PO, job card, and artwork. Documents are processed in the browser. The first OCR scan downloads the OCR engine and English language data from a CDN; the source document itself stays in the browser. Order records are saved in this browser's local storage and document files in its IndexedDB. This version does not synchronize between team members or devices.
+Extraction depends on document layout and OCR quality. Check actual customer templates and production requirements before relying on the checks. In particular, sheet dimensions cannot establish box dimensions or scoring specifications.
 
-The sample orders and names are illustrative. The PO reader is being tuned against actual examples and may need adjustments for other customer templates and scanned layouts.
+## Storage
+
+Orders are saved in browser local storage and source documents in IndexedDB. Data does not sync between devices. OCR downloads its English language data from a CDN on first use. The source document is processed in the browser.
 
 ## Run locally
 
@@ -21,8 +23,5 @@ npm install
 npm run dev
 ```
 
-## Next build steps
+Run the generation and validation tests with `npm test`. Build with `npm run build`.
 
-- Tune document reading and comparison rules using more customer layouts, job cards, artwork, and rejection examples.
-- Add shared storage, user sign-in, checker assignments, and an audit trail.
-- Pilot the review workflow before using it to release live production jobs.
