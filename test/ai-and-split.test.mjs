@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateJob, splitJobCards, applyApprovedSpecifications } from '../src/generateJob.mjs';
+import { generateJob, splitJobCards } from '../src/generateJob.mjs';
 import { readPoWithAi, poSchema } from '../server/ai.mjs';
 
 const po = {
@@ -16,7 +16,7 @@ test('each product receives its own job number and independent specifications', 
   assert.deepEqual(cards.map(c => c.id), ['JOB-1-1', 'JOB-1-2']);
   assert.deepEqual(cards.map(c => c.lineItems[0].po.itemCode), ['A', 'B']);
   assert.equal(cards[1].lineItems[0].job.boxLength, '200');
-  assert.equal(cards[1].lineItems[0].job.joint, 'Pin');
+  assert.equal(cards[1].lineItems[0].job.joint, '');
   assert.equal(cards[0].totalValue, '10');
   assert.ok(!cards[0].issues.some(i => i.startsWith('Line 2:')));
 });
@@ -37,15 +37,10 @@ test('AI errors do not produce a job', async () => {
   await assert.rejects(readPoWithAi({ filename: 'example.png', dataUrl: 'data:image/png;base64,YQ==', apiKey: 'test',
     fetcher: async () => ({ ok: false }) }), /OpenAI could not read/);
 });
-test('only matching reviewed products reuse production dimensions', () => {
-  const card = splitJobCards(generateJob({ id: 'NEW', result: { text: '', extractedPo: po, lineItems: po.lineItems }, suggestions: po }))[0];
-  const previous = structuredClone(card);
-  previous.id = 'OLD';
-  previous.sourceVerified = true;
-  previous.lineItems[0].job.boxLength = '105';
-  previous.lineItems[0].job.joint = 'Pin';
-  const reused = applyApprovedSpecifications(card, [previous]);
-  assert.equal(reused.lineItems[0].job.boxLength, '105');
-  assert.equal(reused.lineItems[0].productionReference.jobId, 'OLD');
-  assert.equal(applyApprovedSpecifications(card, [{ ...previous, sourceVerified: false }]), card);
+test('unsupported production fields and job identifiers remain blank', () => {
+  const card = splitJobCards(generateJob({ id: 'NEW', result: { text: '', extractedPo: po, lineItems: po.lineItems }, suggestions: po }))[1];
+  assert.equal(card.lineItems[0].job.joint, '');
+  assert.equal(card.lineItems[0].job.sheetWidth, '');
+  assert.equal(card.jobOrderDetails.jobNo, '');
+  assert.equal(card.jobOrderDetails.jobDate, '');
 });
