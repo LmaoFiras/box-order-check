@@ -33,8 +33,14 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
   const filesDir = path.join(dataDir, 'files');
 
   async function readStore() {
-    try { return JSON.parse(await readFile(storePath, 'utf8')); }
-    catch (error) {
+    try {
+      const store = JSON.parse(await readFile(storePath, 'utf8'));
+      store.users ||= [];
+      store.orders ||= [];
+      store.events ||= [];
+      store.files ||= [];
+      return store;
+    } catch (error) {
       if (error.code === 'ENOENT') return { users: [], orders: [], events: [], files: [] };
       throw error;
     }
