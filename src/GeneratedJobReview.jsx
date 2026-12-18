@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { validateReviewedJob } from './generateJob.mjs';
 
 const poFields = [['itemCode','Item code'],['description','Description'],['size','PO dimensions'],['board','Board'],['quantity','Quantity'],['rate','Rate'],['amount','Amount']];
-const specFields = [['description','Production description'],['boxLength','Outside length (mm)'],['boxWidth','Outside width (mm)'],['boxHeight','Outside height (mm)'],['flute','Flute'],['ply','Ply'],['paperCombination','Paper combination'],['joint','Joint'],['printing','Printing'],['colorCount','Number of colours'],['sheetWidth','Sheet width'],['sheetLength','Sheet length'],['score1','Scoring size 1'],['score2','Scoring size 2'],['score3','Scoring size 3'],['paperColor','Paper colour'],['deliveryMode','Delivery mode'],['startingTime','Starting time'],['endingTime','Ending time'],['currentPrice','Current price']];
+const specFields = [['description','Production description'],['boxLength','Box length (mm)'],['boxWidth','Box width (mm)'],['boxHeight','Box height (mm)'],['flute','Flute'],['ply','Ply'],['paperCombination','Paper combination'],['joint','Joint'],['printing','Printing'],['colorCount','Number of colours'],['sheetWidth','Sheet width'],['sheetLength','Sheet length'],['score1','Scoring size 1'],['score2','Scoring size 2'],['score3','Scoring size 3'],['paperColor','Paper colour'],['deliveryMode','Delivery mode'],['startingTime','Starting time'],['endingTime','Ending time'],['currentPrice','Current price']];
 const headerFields = [['customerName','Customer'],['jobNo','Job number'],['jobDate','Job date'],['lpoNumber','PO number'],['lpoDate','PO date'],['deliveryDate','Delivery date'],['location','Location']];
 
 export default function GeneratedJobReview({ order, onSave, onClose }) {
@@ -14,7 +14,7 @@ export default function GeneratedJobReview({ order, onSave, onClose }) {
     lineItems: current.lineItems.map((line, i) => {
       if (i !== index) return line;
       const shared = side === 'po' && ['description','board','quantity'].includes(key) ? { [key]: value } : {};
-      return { ...line, po: side === 'po' ? { ...line.po, [key]: value } : line.po,
+      return { ...line, ...((side === 'po' && ['size','description'].includes(key)) || (side === 'job' && ['boxLength','boxWidth','boxHeight'].includes(key)) ? { outsideConfirmed: false } : {}), po: side === 'po' ? { ...line.po, [key]: value } : line.po,
         job: { ...line.job, ...shared, ...(side === 'job' ? { [key]: value } : {}) } };
     }) }));
   const save = event => {
@@ -38,7 +38,7 @@ export default function GeneratedJobReview({ order, onSave, onClose }) {
             {specFields.map(([key,label]) => <label key={key}>{label}<input value={line.job[key] || ''} onChange={event => changeLine(index,'job',key,event.target.value)} /></label>)}
           </div></div>
         </div>
-        {line.referenceConflict && <p><label><input type="checkbox" checked={Boolean(line.designConfirmed)} onChange={event => setDraft(current => ({ ...current, lineItems: current.lineItems.map((item,i) => i === index ? { ...item, designConfirmed: event.target.checked } : item) }))} /> I resolved this design conflict. {line.referenceConflict}</label></p>}
+        <p><label><input type="checkbox" checked={Boolean(line.outsideConfirmed)} onChange={event => setDraft(current => ({ ...current, lineItems: current.lineItems.map((item,i) => i === index ? { ...item, outsideConfirmed: event.target.checked } : item) }))} /> Outside dimensions confirmed, if applicable.</label></p>
         {draft.lineItems.length > 1 && <button type="button" onClick={() => setDraft(current => ({ ...current, sourceVerified: false, lineItems: current.lineItems.filter((_,i) => i !== index) }))}>Remove line</button>}
       </section>)}
       <button type="button" className="add-line-button" onClick={() => setDraft(current => ({ ...current, sourceVerified: false,
