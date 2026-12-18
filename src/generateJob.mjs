@@ -129,20 +129,31 @@ export function validateReviewedJob(job) {
   return issues;
 }
 
+function sizePair(value) {
+  const match = clean(value).match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*mm$/i);
+  return match ? [Number(match[1]), Number(match[2])] : null;
+}
+
+export function dimensionConflict(line = {}) {
+  const spec = line.job || {};
+  const explicit = [number(spec.boxLength), number(spec.boxWidth)];
+  const production = explicit.every(Number.isFinite) ? explicit : sizePair(spec.size);
+  const po = sizePair(line.po?.size);
+  const invalid = pair => Boolean(pair && pair[1] > pair[0]);
+  return { production: invalid(production), po: invalid(po) };
+}
+
+export function hasOrderDimensionConflict(order) {
+  return (order?.lineItems || [{ po: order?.po, job: order?.job }])
+    .some(line => { const conflict = dimensionConflict(line); return conflict.production || conflict.po; });
+}
+
 export function enforceDimensionRule(order) {
-  const parse = value => {
-    const match = clean(value).match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*mm$/i);
-    return match ? [Number(match[1]), Number(match[2])] : null;
-  };
   const lines = order.lineItems || [{ po: order.po, job: order.job }];
   const problems = [];
   lines.forEach((line, index) => {
-    const spec = line.job || {};
-    const dimensions = [
-      [number(spec.boxLength), number(spec.boxWidth)],
-      parse(spec.size), parse(line.po?.size)
-    ];
-    if (dimensions.some(pair => pair && Number.isFinite(pair[0]) && Number.isFinite(pair[1]) && pair[1] > pair[0])) {
+    const conflict = dimensionConflict(line);
+    if (conflict.production || conflict.po) {
       problems.push('Line ' + (index + 1) + ': width exceeds length. Resolve the dimensions before approval.');
     }
   });
