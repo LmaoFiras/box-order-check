@@ -267,3 +267,20 @@ button:disabled{cursor:not-allowed;opacity:.55}
   .sidebar{width:190px}
   .sync-error{margin:10px 14px 0}
 }
+
+.team-admin-modal{max-height:88vh;overflow:auto}
+.team-member-list{display:flex;flex-direction:column;gap:0;margin:10px 0 20px;border-top:1px solid #e8ebe4}
+.team-member-row{display:flex;align-items:center;gap:10px;padding:12px 2px;border-bottom:1px solid #edf0eb}
+.team-member-row>div:nth-child(2){min-width:0;flex:1}
+.team-member-row b,.team-member-row small{display:block}
+.team-member-row b{font-size:12px;color:#2d3a31}
+.team-member-row small{font-size:10px;color:#7c877e;margin-top:3px}
+.team-role{font-size:10px;text-transform:capitalize;background:#f1f4ed;color:#52604f;padding:4px 8px;border-radius:20px}
+.member-active,.member-inactive{font-size:10px;color:#5a8b38}
+.member-inactive{color:#a44d40}
+.team-create-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:15px;border-top:1px solid #e8ebe4}
+.team-create-form h3{grid-column:1/-1;margin:0;font-family:Manrope,sans-serif;font-size:16px;color:#26352c}
+.team-create-form label{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;color:#47544a}
+.team-create-form input,.team-create-form select{width:100%;min-width:0;padding:10px;border:1px solid #dce3da;border-radius:7px;background:#fbfcfa;font:inherit;font-size:12px}
+.team-create-form button,.team-create-form .auth-error{grid-column:1/-1}
+@media(max-width:600px){.team-create-form{grid-template-columns:1fr}.team-member-row{flex-wrap:wrap}.team-role{margin-left:auto}}
