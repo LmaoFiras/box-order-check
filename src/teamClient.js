@@ -23,5 +23,14 @@ export const teamApi = {
   orders: () => request('/orders'),
   createOrder: order => request('/orders', { method: 'POST', body: { order } }),
   updateOrder: order => request('/orders/' + encodeURIComponent(order.id), { method: 'PUT', body: { order } }),
-  deleteOrder: id => request('/orders/' + encodeURIComponent(id), { method: 'DELETE' })
+  deleteOrder: id => request('/orders/' + encodeURIComponent(id), { method: 'DELETE' }),
+  uploadFile: file => request('/files', { method: 'POST', body: file }),
+  async loadFile(id) {
+    const response = await fetch('/api/team/files/' + encodeURIComponent(id), { credentials: 'same-origin' });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'Could not load the stored document.');
+    }
+    return response.blob();
+  }
 };
