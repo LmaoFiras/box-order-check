@@ -943,6 +943,62 @@ export default function App() {
     setReadStatus(current => { const next = { ...current }; delete next[`artwork:${lineId}`]; return next; });
   }
 
+  async function handleTeamSignIn(event) {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      if (!serverInitialized) {
+        await teamApi.bootstrap({
+          setupToken: values.setupToken,
+          name: values.name,
+          email: values.email,
+          password: values.password
+        });
+        setServerInitialized(true);
+      }
+      const result = await teamApi.login(values.email, values.password);
+      await openTeamWorkspace(result.user);
+    } catch (error) {
+      setAuthError(error.message || 'Could not sign in.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    try { await teamApi.logout(); } catch {}
+    setTeamUser(null);
+    setWorkspaceReady(false);
+    setOrders([]);
+    setSelectedId('');
+    setAuthStatus('signedOut');
+    orderSnapshotRef.current = null;
+  }
+
+  if (authStatus === 'checking') {
+    return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">B</div><h1>Opening Boxline</h1><p>Connecting to your office workspace…</p></div></div>;
+  }
+
+  if (authStatus !== 'ready') {
+    return <div className="auth-screen"><form className="auth-card" onSubmit={handleTeamSignIn}>
+      <div className="brand-mark">B</div><span className="eyebrow">BOXLINE · OFFICE WORKSPACE</span>
+      <h1>{serverInitialized ? 'Welcome back' : 'Set up your workspace'}</h1>
+      <p>{serverInitialized ? 'Sign in with your employee account.' : 'Create the first administrator account for this Boxline server.'}</p>
+      {!serverInitialized && <><label>Your name<input name="name" autoComplete="name" required placeholder="Full name" /></label><label>One-time setup token<input name="setupToken" type="password" required autoComplete="off" placeholder="Server setup token" /></label></>}
+      <label>Email address<input name="email" type="email" required autoComplete="username" placeholder="name@company.com" /></label>
+      <label>Password<input name="password" type="password" required minLength={12} autoComplete={serverInitialized ? 'current-password' : 'new-password'} placeholder="At least 12 characters" /></label>
+      {authError && <p className="auth-error" role="alert">{authError}</p>}
+      <button className="primary-button auth-submit" type="submit" disabled={authBusy}>{authBusy ? 'Please wait…' : serverInitialized ? 'Sign in' : 'Create administrator'}</button>
+      {authStatus === 'unavailable' && <p className="auth-help">The Boxline server could not be reached. Check that the office server is running.</p>}
+    </form></div>;
+  }
+
+  if (!selected) {
+    return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div><div className="sidebar-bottom"><div className="user-card"><div className="avatar">{(teamUser?.name || 'U').slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{teamUser?.role}</small></div></div><button className="nav-item" onClick={handleSignOut}>Sign out</button></div></aside><main className="main"><header className="topbar"><div className="breadcrumbs">Workspace <span>›</span><b>Order desk</b></div><div className="top-actions"><span className="sync"><i /> Connected to office server</span></div></header><section className="empty-workspace"><span className="eyebrow">ORDER CONTROL</span><h1>No orders yet</h1><p>Your shared workspace is ready. Upload the first customer purchase order to generate a job card.</p><label className="upload-button empty-upload" htmlFor="first-po">Choose purchase order</label><input id="first-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" onChange={generateFromPurchaseOrder} />{intakeBusy && <p>Reading purchase order…</p>}{intakeError && <p className="auth-error">{intakeError}</p>}</section></main></div>;
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -953,7 +1009,7 @@ export default function App() {
         <button className="nav-item"><Icon>▤</Icon> Customers</button>
         <div className="sidebar-bottom">
           <div className="company-card"><span className="online-dot" /> <div><b>{selected.customer || 'Company details'}</b><small>Contact: {selected.companyContact || 'not entered'}</small><small>TRN: {selected.companyTrn || 'not entered'}</small></div></div>
-          <div className="user-card"><div className="avatar">AM</div><div><b>Alex Morgan</b><small>Order checker</small></div><span className="more">···</span></div>
+          <div className="user-card"><div className="avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{teamUser?.role}</small></div><button className="more" onClick={handleSignOut}>Sign out</button></div>
         </div>
       </aside>
 
@@ -1037,7 +1093,7 @@ export default function App() {
               </div>
             </section>
           </div>
-          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> DEMO DATA — saved in this browser only</span></footer>
+          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> OFFICE SERVER · {teamUser?.role?.toUpperCase()}</span></footer>
         </section>
         {reviewGenerated && <GeneratedJobReview key={selected.id} order={selected} onClose={() => setReviewGenerated(false)} onSave={updated => {
           setOrders(current => current.map(order => order.id === updated.id ? updated : order));
