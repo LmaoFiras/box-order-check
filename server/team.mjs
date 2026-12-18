@@ -206,7 +206,7 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
         return json(res, 201, { file: { id: saved.id, name: saved.name, type: saved.type, size: saved.size } });
       }
 
-      const fileMatch = route.match(/^\\/files\\/([^/]+)$/);
+      const fileMatch = route.startsWith('/files/') ? [route, route.slice('/files/'.length)] : null;
       if (fileMatch && method === 'GET') {
         const id = decodeURIComponent(fileMatch[1]);
         const store = await readStore();
