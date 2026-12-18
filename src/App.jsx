@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { generateJob, splitJobCards, applyApprovedSpecifications } from './generateJob.mjs';
+import { generateJob, splitJobCards, applyApprovedSpecifications, enforceDimensionRule } from './generateJob.mjs';
+import { applyReferenceSpecifications } from './referenceSpecs.mjs';
+import { printSheetHtml } from './printLayout.mjs';
 import { readDocumentWithAi } from './aiClient.mjs';
 import AiReading from './AiReading.jsx';
 import { extractPoFromPdfPages } from './extractPo.mjs';
@@ -571,7 +573,7 @@ function Icon({ children }) { return <span className="icon" aria-hidden="true">{
 export default function App() {
   const [orders, setOrders] = useState(() => {
     if (typeof window === 'undefined') return startingOrders;
-    try { return JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders; }
+    try { return (JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders).map(enforceDimensionRule); }
     catch { return startingOrders; }
   });
   const [selectedId, setSelectedId] = useState('PO-4821');
@@ -714,7 +716,8 @@ export default function App() {
       }
       const attachment = { id: `${id}::po`, name: file.name, type: file.type };
       await saveDocument(attachment.id, file);
-      const newOrders = splitJobCards(job).map(card => ({ ...applyApprovedSpecifications(card, orders), attachments: { po: attachment }, sourceMethod: result.method }));
+      const references = await fetch('/api/reference-specs').then(r => r.ok ? r.json() : []).catch(() => []);
+      const newOrders = splitJobCards(job).map(card => ({ ...applyReferenceSpecifications(applyApprovedSpecifications(card, orders), references), attachments: { po: attachment }, sourceMethod: result.method }));
       setOrders(current => [...newOrders, ...current]);
       setSelectedId(newOrders[0].id);
       setFilter('All orders');
@@ -730,7 +733,14 @@ export default function App() {
   }
 
   function updateStatus(status) {
-    setOrders(current => current.map(order => order.id === selected.id ? { ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) } : order));
+    setOrders(current => current.map(order => order.id === selected.id ? enforceDimensionRule({ ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) }) : order));
+  }
+
+  async function loadReferenceSpecifications() {
+    const references = await fetch('/api/reference-specs').then(r => r.ok ? r.json() : []).catch(() => []);
+    const updated = applyReferenceSpecifications(selected, references);
+    if (updated === selected) { window.alert('No matching reference specifications were found.'); return; }
+    setOrders(current => current.map(order => order.id === selected.id ? updated : order));
   }
 
   async function createOrder(event) {
@@ -820,7 +830,7 @@ export default function App() {
       status: issues.length ? 'Needs review' : 'Approved', risk: itemDifferences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
       lineItems: savedLineItems.map(line => ({ ...line, po: { ...line.po }, job: { ...line.job } })), issues
     };
-    setOrders(current => [newOrder, ...current]);
+    setOrders(current => [enforceDimensionRule(newOrder), ...current]);
     setSelectedId(newOrder.id);
     setFilter('All orders');
     setQuery('');
@@ -864,6 +874,7 @@ export default function App() {
   }
 
   function printJobCard() {
+    if (selected.status === 'Needs review' && !window.confirm('This card is held for review. Print a draft?')) return;
     window.print();
   }
 
@@ -931,32 +942,8 @@ export default function App() {
 
             <section className="panel detail-panel">
               <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" onClick={printJobCard}>Print job card</button></div>
-              {createPortal(<section className="print-job-card">
-                <header><h1>PURE PACK BOXES IND LLC</h1><p>Sharjah, UAE</p><h2>JOB CARD</h2>{selected.generatedFromPo && selected.status === 'Needs review' && <p>HOLD — Production specifications require review</p>}</header>
-                <div className="print-job-meta">
-                  <div><b>Customer name</b><span>{selected.jobOrderDetails?.customerName || selected.customer}</span></div>
-                  <div><b>Job No</b><span>{selected.jobOrderDetails?.jobNo || selected.id}</span></div>
-                  <div><b>LPO No</b><span>{selected.jobOrderDetails?.lpoNumber || '—'}</span></div>
-                  <div><b>LPO Date</b><span>{selected.jobOrderDetails?.lpoDate || '—'}</span></div>
-                  <div><b>Date</b><span>{selected.jobOrderDetails?.jobDate || '—'}</span></div>
-                  <div><b>Location</b><span>{selected.jobOrderDetails?.location || '—'}</span></div>
-                  <div><b>Delivery Date</b><span>{selected.jobOrderDetails?.deliveryDate || selected.due || '—'}</span></div>
-                </div>
-                {orderLineItems(selected).map((line, index) => {
-                  const details = line.job || {};
-                  const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
-                  const boxSize = [details.boxLength, details.boxWidth, details.boxHeight].every(Boolean) ? `${details.boxLength} × ${details.boxWidth} × ${details.boxHeight} mm` : details.size || line.po.size || '—';
-                  const printRows = [
-                    ['Item code', line.po.itemCode], ['Description', details.description || line.po.description], ['Quantity', details.quantity || line.po.quantity], ['Box size (OD)', boxSize],
-                    ['Sheet size (mm)', [details.sheetWidth, details.sheetLength].filter(Boolean).join(' × ')], ['Scoring size (mm)', [details.score1, details.score2, details.score3].filter(Boolean).join(' × ')],
-                    ['Paper color', details.paperColor], ['Flute', details.flute], ['Ply', details.ply], ['Paper combination', details.paperCombination],
-                    ['Joint', details.joint], ['Printing', details.printing], ['No. of colours', details.colorCount], ['Delivery mode', details.deliveryMode],
-                    ['Finished quantity', details.finishedQuantity], ['Starting time', details.startingTime], ['Ending time', details.endingTime], ['Current price', details.currentPrice]
-                  ];
-                  return <section className="print-job-line" key={lineId}><h3>Product line {index + 1}</h3><table><tbody>{printRows.filter(([,value]) => value).map(([label,value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table><p className="print-artwork">Artwork / design: {line.artwork?.name || 'Not attached'}</p></section>;
-                })}
-                <footer><span>Prepared by: ____________________</span><span>Checked by: ____________________</span><span>Production: ____________________</span></footer>
-              </section>, document.getElementById('print-root') || document.body)}
+              {selected.generatedFromPo && <button type="button" className="print-job-button" onClick={loadReferenceSpecifications}>Load matching reference specifications</button>}
+              {createPortal(<div className="excel-print-root" dangerouslySetInnerHTML={{ __html: orderLineItems(selected).map(line => printSheetHtml({ ...selected, lineItems: [line] })).join('') }} />, document.getElementById('print-root') || document.body)}
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
               <div className="comparison-title"><div><h3>Order comparison</h3><p>{selected.generatedFromPo ? 'Purchase order and generated job card' : 'Purchase order vs. job order'}</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
