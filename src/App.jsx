@@ -1054,6 +1054,7 @@ export default function App() {
           <div className="breadcrumbs">Operations <span>/</span> <b>Order desk</b></div>
           <div className="top-actions"><span className="sync"><i /> All changes saved</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">AM</div></div>
         </header>
+        {syncError && <div className="sync-error" role="alert">{syncError}</div>}
 
         <section className="page">
           <div className="page-heading">
