@@ -1238,7 +1238,7 @@ export default function App() {
         {isAddOpen && <div className="modal-backdrop" onMouseDown={event => { if (!intakeBusy && event.target === event.currentTarget) setIsAddOpen(false); }}>
           <div className="order-modal intake-modal" role="dialog" aria-modal="true" aria-labelledby="intake-title">
             <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2 id="intake-title">Generate a job card</h2><p>Upload the customer purchase order. Boxline will extract its details and create the job card automatically.</p></div><button className="modal-close" type="button" disabled={intakeBusy} onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
-              <AiReading enabled={useAi} setEnabled={setUseAi} />
+              <AiReading enabled={useAi} setEnabled={setUseAi} canConfigure={teamUser?.role === "admin"} />
               <section className="upload-card">
               <div className="upload-card-heading"><div><b>Customer purchase order</b><small>PDF, image, XLSX or CSV</small></div><label className="upload-button" htmlFor="generate-po">{intakeBusy ? 'Reading…' : 'Choose PO'}</label>
                 <input id="generate-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" disabled={intakeBusy} onChange={generateFromPurchaseOrder} />
