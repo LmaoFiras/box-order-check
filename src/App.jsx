@@ -9,39 +9,12 @@ import GeneratedJobReview from './GeneratedJobReview.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { createWorker } from 'tesseract.js';
+import { exportBackup, importBackup } from './backup.mjs';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const startingOrders = [
-  {
-    id: 'PO-4821', customer: 'Northstar Foods', product: 'Frozen meal carton',
-    due: '18 Dec 2026', status: 'Needs review', risk: 'high', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '240 × 180 × 55 mm', board: 'E-flute, 3-ply', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
-    job: { size: '240 × 180 × 55 mm', board: 'E-flute, 5-ply', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
-    issues: ['Board specification differs: PO says 3-ply; job card says 5-ply.']
-  },
-  {
-    id: 'PO-4819', customer: 'Al Noor Pharmacy', product: 'Medicine shipper box',
-    due: '19 Dec 2026', status: 'Needs review', risk: 'medium', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
-    job: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
-    issues: ['Delivery date on the scanned PO is low confidence. Confirm against the original.']
-  },
-  {
-    id: 'PO-4817', customer: 'Cedar Home', product: 'Retail shipping carton',
-    due: '21 Dec 2026', status: 'Approved', risk: 'low', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
-    job: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
-    issues: []
-  },
-  {
-    id: 'PO-4812', customer: 'Gulf Garden', product: 'Produce tray',
-    due: '23 Dec 2026', status: 'In production', risk: 'low', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
-    job: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
-    issues: []
-  }
-];
+const startingOrders = [];
+const emptySelection = { id: '', customer: '', supplier: '', product: '', issues: [], po: {}, job: {}, lineItems: [] };
 
 const itemFields = [
   ['itemCode', 'Item code'],
@@ -74,7 +47,7 @@ const blankJobSpecs = () => Object.fromEntries(jobProductionFields.map(([key]) =
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
 const newLineId = () => globalThis.crypto?.randomUUID?.() || `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const OCR_LANGUAGE_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0';
+const OCR_LANGUAGE_PATH = '/ocr/lang';
 
 function emptyLineItem() {
   const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
@@ -537,6 +510,9 @@ async function readDocument(file, onProgress) {
   }
   const worker = await createWorker('eng', 1, {
     langPath: OCR_LANGUAGE_PATH,
+    workerPath: '/ocr/worker.min.js',
+    corePath: '/ocr/tesseract-core-lstm.wasm.js',
+    workerBlobURL: false,
     logger: message => onProgress?.(message.status, message.progress)
   });
   try {
@@ -575,7 +551,7 @@ export default function App() {
     try { return (JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders).map(rebuildImportedCard).map(enforceDimensionRule); }
     catch { return startingOrders; }
   });
-  const [selectedId, setSelectedId] = useState('PO-4821');
+  const [selectedId, setSelectedId] = useState('');
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -592,8 +568,26 @@ export default function App() {
   const [jobOrderDetails, setJobOrderDetails] = useState(blankJobDetails);
   const [orderTotals, setOrderTotals] = useState({ totalValue: '', tax: '', netTotal: '' });
   const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
+  const [backupMessage, setBackupMessage] = useState('');
+  async function downloadBackup() {
+    try { await exportBackup(orders); setBackupMessage('Backup downloaded. Keep it in a safe place.'); }
+    catch (error) { setBackupMessage(error.message || 'Backup could not be created.'); }
+  }
+  async function restoreBackup(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const incoming = await importBackup(file);
+      setOrders(current => {
+        const ids = new Set(current.map(order => order.id));
+        return [...incoming.filter(order => !ids.has(order.id) && ids.add(order.id)).map(rebuildImportedCard).map(enforceDimensionRule), ...current];
+      });
+      setBackupMessage('Backup imported. Existing orders were kept.');
+    } catch (error) { setBackupMessage(error.message || 'Backup could not be imported.'); }
+  }
   useEffect(() => { window.localStorage.setItem('boxline.orders', JSON.stringify(orders)); }, [orders]);
-  const selected = orders.find(order => order.id === selectedId) || orders[0];
+  const selected = orders.find(order => order.id === selectedId) || orders[0] || emptySelection;
   const visibleOrders = useMemo(() => orders.filter(order => {
     const matchesFilter = filter === 'All orders' || (filter === 'Needs review' ? order.status === 'Needs review' : order.status === filter);
     const text = (order.id + order.customer + order.supplier + order.product + order.companyContact + order.deliveryAddress + order.salesperson).toLowerCase();
@@ -889,36 +883,37 @@ export default function App() {
         <div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <button className="nav-item active"><Icon>▦</Icon> Order desk <span className="nav-count">{orders.filter(o => o.status === 'Needs review').length}</span></button>
-        <button className="nav-item"><Icon>◫</Icon> Production board</button>
-        <button className="nav-item"><Icon>▤</Icon> Customers</button>
+        
+        
         <div className="sidebar-bottom">
           <div className="company-card"><span className="online-dot" /> <div><b>{selected.customer || 'Company details'}</b><small>Contact: {selected.companyContact || 'not entered'}</small><small>TRN: {selected.companyTrn || 'not entered'}</small></div></div>
-          <div className="user-card"><div className="avatar">AM</div><div><b>Alex Morgan</b><small>Order checker</small></div><span className="more">···</span></div>
+          <div className="user-card"><div className="avatar">AM</div><div><b>Local workspace</b><small>Order desk</small></div><span className="more">···</span></div>
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
           <div className="breadcrumbs">Operations <span>/</span> <b>Order desk</b></div>
-          <div className="top-actions"><span className="sync"><i /> All changes saved</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">AM</div></div>
+          <div className="top-actions"><span className="sync"><i /> Saved locally</span><button className="filter-button backup-button" onClick={downloadBackup}>Export backup</button><label className="filter-button backup-button">Import backup<input type="file" accept=".json,application/json" onChange={restoreBackup} hidden /></label></div>
         </header>
 
         <section className="page">
+          {backupMessage && <p className="backup-message" role="status">{backupMessage} <button onClick={() => setBackupMessage('')}>Dismiss</button></p>}
           <div className="page-heading">
-            <div><div className="eyebrow">TUESDAY, 17 DECEMBER 2026</div><h1>Order desk</h1><p>Generate job cards from purchase orders and track production checks.</p></div>
+            <div><div className="eyebrow">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>Order desk</h1><p>Generate job cards from purchase orders and track production checks.</p></div>
             <button className="primary-button" onClick={() => { setIntakeError(''); setIsAddOpen(true); }}><span>＋</span> Add purchase order</button>
           </div>
 
           <div className="stats">
-            <div className="stat-card"><div className="stat-label">OPEN ORDERS <span className="stat-icon">▤</span></div><strong>{orders.length.toString().padStart(2, '0')}</strong><small><b className="neutral">Across both factories</b></small></div>
+            <div className="stat-card"><div className="stat-label">OPEN ORDERS <span className="stat-icon">▤</span></div><strong>{orders.length.toString().padStart(2, '0')}</strong><small><b className="neutral">Local workspace</b></small></div>
             <div className="stat-card alert-stat"><div className="stat-label">NEEDS REVIEW <span className="stat-icon alert-icon">⚑</span></div><strong>{orders.filter(o => o.status === 'Needs review').length.toString().padStart(2, '0')}</strong><small><b className="red-text">Held from production</b></small></div>
             <div className="stat-card"><div className="stat-label">APPROVED <span className="stat-icon green-icon">✓</span></div><strong>{orders.filter(o => o.status === 'Approved').length.toString().padStart(2, '0')}</strong><small><b className="green-text">Ready for production</b></small></div>
-            <div className="stat-card"><div className="stat-label">IN PRODUCTION <span className="stat-icon blue-icon">◷</span></div><strong>{orders.filter(o => o.status === 'In production').length.toString().padStart(2, '0')}</strong><small><b className="blue-text">Across both factories</b></small></div>
+            <div className="stat-card"><div className="stat-label">IN PRODUCTION <span className="stat-icon blue-icon">◷</span></div><strong>{orders.filter(o => o.status === 'In production').length.toString().padStart(2, '0')}</strong><small><b className="blue-text">Local workspace</b></small></div>
           </div>
 
           <div className="workspace-grid">
             <section className="panel queue-panel">
-              <div className="panel-heading queue-heading"><div><h2>Purchase orders</h2><p>Incoming work across both factories</p></div><button className="filter-button">Latest first⌄</button></div>
+              <div className="panel-heading queue-heading"><div><h2>Purchase orders</h2><p>Incoming purchase orders</p></div><span className="filter-button">Latest first</span></div>
               <div className="queue-toolbar">
                 <div className="tabs">{['All orders', 'Needs review', 'Generated', 'Approved', 'In production'].map(item => <button key={item} className={filter === item ? 'tab selected' : 'tab'} onClick={() => setFilter(item)}>{item}{item === 'Needs review' && <span className="tab-badge">{orders.filter(o => o.status === item).length}</span>}</button>)}</div>
                 <label className="search"><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search orders..." /></label>
@@ -931,10 +926,10 @@ export default function App() {
                 </button>)}
                 {visibleOrders.length === 0 && <div className="empty">No orders match this view.</div>}
               </div>
-              <div className="queue-footer">Showing {visibleOrders.length} of {orders.length} orders <button>View all orders →</button></div>
+              <div className="queue-footer">Showing {visibleOrders.length} of {orders.length} orders <button onClick={() => { setFilter('All orders'); setQuery(''); }}>View all orders →</button></div>
             </section>
 
-            <section className="panel detail-panel">
+            {orders.length > 0 ? <section className="panel detail-panel">
               <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={printJobCard}>Print job card</button></div>
               {createPortal(<div className="excel-print-root" dangerouslySetInnerHTML={{ __html: orderLineItems(selected).map(line => printSheetHtml({ ...selected, lineItems: [line] })).join('') }} />, document.getElementById('print-root') || document.body)}
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
@@ -972,12 +967,12 @@ export default function App() {
               <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
-              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
+              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Order review</b><small>Automated checks completed</small></span></div>
                 {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
               </div>
-            </section>
+            </section> : <section className="panel detail-panel"><div className="empty"><h2>No job cards yet</h2><p>Add a customer purchase order to generate your first job card.</p></div></section>}
           </div>
-          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> DEMO DATA — saved in this browser only</span></footer>
+          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> Saved on this computer in this browser</span></footer>
         </section>
         {reviewGenerated && <GeneratedJobReview key={selected.id} order={selected} onClose={() => setReviewGenerated(false)} onSave={updated => {
           setOrders(current => current.map(order => order.id === updated.id ? updated : order));
