@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { generateJob, splitJobCards, rebuildImportedCard, enforceDimensionRule, dimensionConflict, hasOrderDimensionConflict } from './generateJob.mjs';
 import { printSheetHtml } from './printLayout.mjs';
 import { readDocumentWithAi } from './aiClient.mjs';
 import AiReading from './AiReading.jsx';
+import { teamApi } from './teamClient.js';
 import { extractPoFromPdfPages } from './extractPo.mjs';
 import GeneratedJobReview from './GeneratedJobReview.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -570,12 +571,17 @@ async function readDocument(file, onProgress) {
 function Icon({ children }) { return <span className="icon" aria-hidden="true">{children}</span>; }
 
 export default function App() {
-  const [orders, setOrders] = useState(() => {
-    if (typeof window === 'undefined') return startingOrders;
-    try { return (JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders).map(rebuildImportedCard).map(enforceDimensionRule); }
-    catch { return startingOrders; }
-  });
-  const [selectedId, setSelectedId] = useState('PO-4821');
+  const [orders, setOrders] = useState([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [teamUser, setTeamUser] = useState(null);
+  const [authStatus, setAuthStatus] = useState('checking');
+  const [authError, setAuthError] = useState('');
+  const [serverInitialized, setServerInitialized] = useState(true);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const orderSnapshotRef = useRef(null);
+  const syncQueueRef = useRef(Promise.resolve());
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -592,7 +598,60 @@ export default function App() {
   const [jobOrderDetails, setJobOrderDetails] = useState(blankJobDetails);
   const [orderTotals, setOrderTotals] = useState({ totalValue: '', tax: '', netTotal: '' });
   const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
-  useEffect(() => { window.localStorage.setItem('boxline.orders', JSON.stringify(orders)); }, [orders]);
+  async function openTeamWorkspace(user) {
+    const result = await teamApi.orders();
+    const loaded = (result.orders || []).map(rebuildImportedCard).map(enforceDimensionRule);
+    orderSnapshotRef.current = JSON.parse(JSON.stringify(loaded));
+    setOrders(loaded);
+    setSelectedId(loaded[0]?.id || '');
+    setTeamUser(user);
+    setWorkspaceReady(true);
+    setAuthStatus('ready');
+  }
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const health = await teamApi.health();
+        if (!active) return;
+        setServerInitialized(Boolean(health.initialized));
+        try {
+          const session = await teamApi.me();
+          if (active) await openTeamWorkspace(session.user);
+        } catch (error) {
+          if (error.status !== 401) throw error;
+          if (active) setAuthStatus('signedOut');
+        }
+      } catch (error) {
+        if (active) {
+          setAuthError(error.message || 'Cannot connect to the Boxline server.');
+          setAuthStatus('unavailable');
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceReady || !teamUser) return;
+    const next = JSON.parse(JSON.stringify(orders));
+    syncQueueRef.current = syncQueueRef.current.then(async () => {
+      const previous = orderSnapshotRef.current || [];
+      const previousById = new Map(previous.map(order => [order.id, order]));
+      const nextById = new Map(next.map(order => [order.id, order]));
+      for (const order of next) {
+        const old = previousById.get(order.id);
+        if (!old) await teamApi.createOrder(order);
+        else if (JSON.stringify(old) !== JSON.stringify(order)) await teamApi.updateOrder(order);
+      }
+      for (const old of previous) {
+        if (!nextById.has(old.id)) await teamApi.deleteOrder(old.id);
+      }
+      orderSnapshotRef.current = next;
+      setSyncError('');
+    }).catch(error => setSyncError(error.message || 'Could not sync changes to the office server.'));
+  }, [orders, workspaceReady, teamUser]);
   const selected = orders.find(order => order.id === selectedId) || orders[0];
   const visibleOrders = useMemo(() => orders.filter(order => {
     const matchesFilter = filter === 'All orders' || (filter === 'Needs review' ? order.status === 'Needs review' : order.status === filter);
@@ -601,6 +660,7 @@ export default function App() {
   }), [orders, filter, query]);
 
   useEffect(() => {
+    if (!selected) return;
     let active = true;
     const urls = {};
     setStoredDocumentUrls({});
@@ -622,7 +682,7 @@ export default function App() {
     }
     loadUrls().catch(() => {});
     return () => { active = false; Object.values(urls).forEach(URL.revokeObjectURL); };
-  }, [selected.id, selected.attachments, selected.lineItems]);
+  }, [selected?.id, selected?.attachments, selected?.lineItems]);
 
   async function handleDocumentUpload(prefix, event) {
     const file = event.currentTarget.files?.[0];
