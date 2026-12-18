@@ -9,7 +9,7 @@ const publicDir = path.join(root, 'public');
 const tesseractEntry = require.resolve('tesseract.js');
 const coreEntry = require.resolve('tesseract.js-core');
 const languageEntry = require.resolve('@tesseract.js-data/eng');
-const workerSource = path.join(path.dirname(tesseractEntry), 'worker.min.js');
+const workerSource = path.resolve(path.dirname(tesseractEntry), '../dist/worker.min.js');
 const coreSource = path.dirname(coreEntry);
 const languageSource = path.join(path.dirname(languageEntry), '4.0.0', 'eng.traineddata.gz');
 
