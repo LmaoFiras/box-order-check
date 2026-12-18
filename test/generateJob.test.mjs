@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateJob, validateReviewedJob } from '../src/generateJob.mjs';
 
 const complete = {
-  text: 'PO Number: PO-123\nPO Date: 17 Dec 2026\nDelivery Date: 24 Dec 2026\nPrinting: 2 colours\nJoint: Glue\nPaper combination: 150/120/150',
+  text: 'PO Number: PO-123\nPO Date: 17 Dec 2026\nDelivery Date: 24 Dec 2026\nPrinting: 2 colours\nJoint: Glue\nPaper combination: 150/120/150\nSheet size: 486 x 1276 mm\nScoring size: 127 x 233 x 127 mm',
   confidence: null,
   lineItems: [{ description: 'Carton OD 240 x 180 x 55 mm', size: '240 x 180 x 55 mm', board: 'E flute 3 ply', quantity: '100 pcs', rate: '2', amount: '200' }]
 };
