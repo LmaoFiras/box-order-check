@@ -588,6 +588,9 @@ export default function App() {
   const [teamAdminBusy, setTeamAdminBusy] = useState(false);
   const orderSnapshotRef = useRef(null);
   const syncQueueRef = useRef(Promise.resolve());
+  const syncInProgressRef = useRef(false);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -643,21 +646,58 @@ export default function App() {
     if (!workspaceReady || !teamUser) return;
     const next = JSON.parse(JSON.stringify(orders));
     syncQueueRef.current = syncQueueRef.current.then(async () => {
-      const previous = orderSnapshotRef.current || [];
-      const previousById = new Map(previous.map(order => [order.id, order]));
-      const nextById = new Map(next.map(order => [order.id, order]));
-      for (const order of next) {
-        const old = previousById.get(order.id);
-        if (!old) await teamApi.createOrder(order);
-        else if (JSON.stringify(old) !== JSON.stringify(order)) await teamApi.updateOrder(order);
+      syncInProgressRef.current = true;
+      try {
+        const previous = orderSnapshotRef.current || [];
+        const previousById = new Map(previous.map(order => [order.id, order]));
+        const nextById = new Map(next.map(order => [order.id, order]));
+        for (const order of next) {
+          const old = previousById.get(order.id);
+          if (!old) await teamApi.createOrder(order);
+          else if (JSON.stringify(old) !== JSON.stringify(order)) await teamApi.updateOrder(order);
+        }
+        for (const old of previous) {
+          if (!nextById.has(old.id)) await teamApi.deleteOrder(old.id);
+        }
+        orderSnapshotRef.current = next;
+        setSyncError('');
+      } finally {
+        syncInProgressRef.current = false;
       }
-      for (const old of previous) {
-        if (!nextById.has(old.id)) await teamApi.deleteOrder(old.id);
-      }
-      orderSnapshotRef.current = next;
-      setSyncError('');
-    }).catch(error => setSyncError(error.message || 'Could not sync changes to the office server.'));
+    }).catch(error => {
+      syncInProgressRef.current = false;
+      setSyncError(error.message || 'Could not sync changes to the office server.');
+    });
   }, [orders, workspaceReady, teamUser]);
+
+  useEffect(() => {
+    if (!workspaceReady || !teamUser) return;
+    let active = true;
+    const refreshOrders = async () => {
+      if (syncInProgressRef.current) return;
+      try {
+        const result = await teamApi.orders();
+        if (!active || syncInProgressRef.current) return;
+        const remote = (result.orders || []).map(rebuildImportedCard).map(enforceDimensionRule);
+        const baseline = orderSnapshotRef.current || [];
+        const local = ordersRef.current;
+        const localUnchanged = JSON.stringify(local) === JSON.stringify(baseline);
+        const remoteChanged = JSON.stringify(remote) !== JSON.stringify(baseline);
+        if (remoteChanged && localUnchanged) {
+          orderSnapshotRef.current = JSON.parse(JSON.stringify(remote));
+          setOrders(remote);
+          setSelectedId(current => remote.some(order => order.id === current) ? current : (remote[0]?.id || ''));
+          setSyncError('');
+        } else if (remoteChanged && !localUnchanged) {
+          setSyncError('Another employee has updated orders. Your unsaved changes were kept; refresh after saving your work.');
+        }
+      } catch (error) {
+        if (active) setSyncError(error.message || 'Could not refresh orders from the office server.');
+      }
+    };
+    const timer = window.setInterval(refreshOrders, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [workspaceReady, teamUser]);
   const selected = orders.find(order => order.id === selectedId) || orders[0];
   const visibleOrders = useMemo(() => orders.filter(order => {
     const matchesFilter = filter === 'All orders' || (filter === 'Needs review' ? order.status === 'Needs review' : order.status === filter);
