@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { generateJob } from './generateJob.mjs';
+import { createPortal } from 'react-dom';
+import { generateJob, splitJobCards, applyApprovedSpecifications } from './generateJob.mjs';
+import { readDocumentWithAi } from './aiClient.mjs';
+import AiReading from './AiReading.jsx';
 import { extractPoFromPdfPages } from './extractPo.mjs';
 import GeneratedJobReview from './GeneratedJobReview.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -576,6 +579,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [intakeBusy, setIntakeBusy] = useState(false);
+  const [useAi, setUseAi] = useState(false);
   const [intakeError, setIntakeError] = useState('');
   const [reviewGenerated, setReviewGenerated] = useState(false);
   const [sourceFiles, setSourceFiles] = useState({ po: null, job: null });
@@ -692,7 +696,7 @@ export default function App() {
     setIntakeError('');
     setReadStatus({});
     try {
-      const result = await readDocument(file, (status, progress) => {
+      const result = useAi ? await readDocumentWithAi(file) : await readDocument(file, (status, progress) => {
         if (status === 'recognizing text') {
           setReadStatus({ po: `Reading scanned text ${Math.round(progress * 100)}%` });
         }
@@ -710,9 +714,9 @@ export default function App() {
       }
       const attachment = { id: `${id}::po`, name: file.name, type: file.type };
       await saveDocument(attachment.id, file);
-      const newOrder = { ...job, attachments: { po: attachment }, sourceMethod: result.method };
-      setOrders(current => [newOrder, ...current]);
-      setSelectedId(id);
+      const newOrders = splitJobCards(job).map(card => ({ ...applyApprovedSpecifications(card, orders), attachments: { po: attachment }, sourceMethod: result.method }));
+      setOrders(current => [...newOrders, ...current]);
+      setSelectedId(newOrders[0].id);
       setFilter('All orders');
       setQuery('');
       setIsAddOpen(false);
@@ -927,7 +931,7 @@ export default function App() {
 
             <section className="panel detail-panel">
               <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" onClick={printJobCard}>Print job card</button></div>
-              <section className="print-job-card">
+              {createPortal(<section className="print-job-card">
                 <header><h1>PURE PACK BOXES IND LLC</h1><p>Sharjah, UAE</p><h2>JOB CARD</h2>{selected.generatedFromPo && selected.status === 'Needs review' && <p>HOLD — Production specifications require review</p>}</header>
                 <div className="print-job-meta">
                   <div><b>Customer name</b><span>{selected.jobOrderDetails?.customerName || selected.customer}</span></div>
@@ -943,7 +947,7 @@ export default function App() {
                   const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
                   const boxSize = [details.boxLength, details.boxWidth, details.boxHeight].every(Boolean) ? `${details.boxLength} × ${details.boxWidth} × ${details.boxHeight} mm` : details.size || line.po.size || '—';
                   const printRows = [
-                    ['Description', details.description || line.po.description], ['Quantity', details.quantity || line.po.quantity], ['Box size (OD)', boxSize],
+                    ['Item code', line.po.itemCode], ['Description', details.description || line.po.description], ['Quantity', details.quantity || line.po.quantity], ['Box size (OD)', boxSize],
                     ['Sheet size (mm)', [details.sheetWidth, details.sheetLength].filter(Boolean).join(' × ')], ['Scoring size (mm)', [details.score1, details.score2, details.score3].filter(Boolean).join(' × ')],
                     ['Paper color', details.paperColor], ['Flute', details.flute], ['Ply', details.ply], ['Paper combination', details.paperCombination],
                     ['Joint', details.joint], ['Printing', details.printing], ['No. of colours', details.colorCount], ['Delivery mode', details.deliveryMode],
@@ -952,7 +956,7 @@ export default function App() {
                   return <section className="print-job-line" key={lineId}><h3>Product line {index + 1}</h3><table><tbody>{printRows.filter(([,value]) => value).map(([label,value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table><p className="print-artwork">Artwork / design: {line.artwork?.name || 'Not attached'}</p></section>;
                 })}
                 <footer><span>Prepared by: ____________________</span><span>Checked by: ____________________</span><span>Production: ____________________</span></footer>
-              </section>
+              </section>, document.getElementById('print-root') || document.body)}
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
               <div className="comparison-title"><div><h3>Order comparison</h3><p>{selected.generatedFromPo ? 'Purchase order and generated job card' : 'Purchase order vs. job order'}</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
@@ -1001,7 +1005,8 @@ export default function App() {
         {isAddOpen && <div className="modal-backdrop" onMouseDown={event => { if (!intakeBusy && event.target === event.currentTarget) setIsAddOpen(false); }}>
           <div className="order-modal intake-modal" role="dialog" aria-modal="true" aria-labelledby="intake-title">
             <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2 id="intake-title">Generate a job card</h2><p>Upload the customer purchase order. Boxline will extract its details and create the job card automatically.</p></div><button className="modal-close" type="button" disabled={intakeBusy} onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
-            <section className="upload-card">
+              <AiReading enabled={useAi} setEnabled={setUseAi} />
+              <section className="upload-card">
               <div className="upload-card-heading"><div><b>Customer purchase order</b><small>PDF, image, XLSX or CSV</small></div><label className="upload-button" htmlFor="generate-po">{intakeBusy ? 'Reading…' : 'Choose PO'}</label>
                 <input id="generate-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" disabled={intakeBusy} onChange={generateFromPurchaseOrder} />
               </div>
