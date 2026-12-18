@@ -193,9 +193,9 @@ body{font-size:14px}
 @media print{
   @page{size:A4 portrait;margin:12mm}
   body{background:#fff!important}
-  body *{visibility:hidden!important}
-  .print-job-card,.print-job-card *{visibility:visible!important}
-  .print-job-card{display:block!important;position:fixed;inset:0 auto auto 0;width:100%;padding:0;color:#111;background:#fff;font:10pt Arial,sans-serif}
+  #root{display:none!important}
+  #print-root{display:block!important}
+  .print-job-card{display:block!important;position:static;width:100%;padding:0;color:#111;background:#fff;font:10pt Arial,sans-serif}
   .print-job-card header{text-align:center;border-bottom:1px solid #444;padding-bottom:8px}
   .print-job-card header h1{font-size:18pt;margin:0 0 3px}
   .print-job-card header p{margin:0 0 6px}
@@ -222,5 +222,6 @@ body{font-size:14px}
 .line-additional-description p{font-size:11px;color:#5d594d;line-height:1.5;margin:5px 0 0;white-space:pre-wrap}
 @media(max-width:560px){.line-note-fields{grid-template-columns:1fr}}
 @media(max-width:560px){.order-contact-summary{grid-template-columns:1fr}}
+
 
 
