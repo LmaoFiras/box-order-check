@@ -231,6 +231,7 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
       if (route === '/orders' && method === 'POST') {
         const data = await body(req);
         if (!data.order || typeof data.order !== 'object' || !data.order.id) return json(res, 400, { error: 'A valid order is required.' });
+        if (user.role === 'operator' && data.order.status !== 'Needs review') return json(res, 403, { error: 'Operators cannot create approved or production-status orders.' });
         const saved = await mutateStore(store => {
           if (store.orders.some(order => order.id === data.order.id)) throw Object.assign(new Error('This order already exists.'), { status: 409 });
           store.orders.unshift(data.order);
