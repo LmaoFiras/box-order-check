@@ -64,6 +64,11 @@ test('self-hosted team API bootstraps an admin and enforces operator status perm
   assert.equal(operatorLogin.status, 200);
   const operatorCookie = operatorLogin.headers['Set-Cookie'].split(';')[0];
 
+  const blockedCreate = await request(handler, 'POST', '/orders', {
+    cookie: operatorCookie, body: { order: { id: 'JOB-099', status: 'Approved', customer: 'Example Customer' } }
+  });
+  assert.equal(blockedCreate.status, 403);
+
   const created = await request(handler, 'POST', '/orders', {
     cookie: operatorCookie, body: { order: { id: 'JOB-100', status: 'Needs review', customer: 'Example Customer' } }
   });
