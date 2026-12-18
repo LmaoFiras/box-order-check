@@ -6,15 +6,13 @@ Boxline creates a job card from a customer purchase order. Select **Add purchase
 
 Each distinct PO product line generates its own job card and job number. Cards retain the original PO reference, item code, dimensions and quantity. Unknown production specifications are left blank. Printing uses normal page flow.
 
-When a previously reviewed card matches the customer, item code, description, PO dimensions and board, its production specifications can be reused. The new card identifies the reference and remains subject to review. No universal dimension allowance is assumed.
+Only information stated in the PO is populated automatically. Vendor decisions such as joining method, flute, sheet size and scoring remain blank when absent. Length must be at least width before approval.
 
-## Reference sheets and printing
+## Print layout
 
-The print sheet follows the cell positions in the supplied spreadsheet images. It uses a scalable visual layout. For exact Excel cell definitions or printer settings, the original workbook is required.
+The supplied spreadsheet images define the visual layout only. Their values are never used to populate cards. The print sheet follows the cell positions in those images. The original workbook is required for exact Excel cell definitions and printer settings.
 
-Place approved reference specifications in `server/reference-specs.local.json` or set `BOXLINE_REFERENCE_FILE` to a JSON file. This local file is excluded from Git. The endpoint returns an array of objects with `referenceName`, `customer`, `poNumber`, `itemCode`, `poSize`, `header` and `job`. The header and job keys match the fields in the generated card. An optional `designConflict` requires explicit resolution. An optional `allowedBlankFields` lists intentionally blank production fields.
-
-References match the customer, PO number, item code and PO dimensions. A reference can be loaded onto an existing card. Width greater than length blocks approval. Check any design conflicts before releasing production.
+Older cards containing imported reference specifications are rebuilt from their saved PO fields on load. The prior draft is retained in the local record for recovery. Review the rebuilt card before approval.
 
 ## AI reading
 
