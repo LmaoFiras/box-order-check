@@ -1040,6 +1040,7 @@ export default function App() {
         <div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <button className="nav-item active"><Icon>▦</Icon> Order desk <span className="nav-count">{orders.filter(o => o.status === 'Needs review').length}</span></button>
+        {['admin', 'manager'].includes(teamUser?.role) && <button className="nav-item" onClick={openTeamAdmin}><Icon>♙</Icon> Employees</button>}
         <button className="nav-item"><Icon>◫</Icon> Production board</button>
         <button className="nav-item"><Icon>▤</Icon> Customers</button>
         <div className="sidebar-bottom">
@@ -1130,6 +1131,22 @@ export default function App() {
           </div>
           <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> OFFICE SERVER · {teamUser?.role?.toUpperCase()}</span></footer>
         </section>
+        {isTeamAdminOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsTeamAdminOpen(false); }}>
+          <div className="order-modal team-admin-modal" role="dialog" aria-modal="true" aria-labelledby="team-admin-title">
+            <div className="modal-heading"><div><span className="eyebrow">WORKSPACE ACCESS</span><h2 id="team-admin-title">Employee accounts</h2><p>Each employee signs in with their own account.</p></div><button className="modal-close" type="button" onClick={() => setIsTeamAdminOpen(false)} aria-label="Close">×</button></div>
+            <div className="team-member-list">{teamMembers.map(member => <div className="team-member-row" key={member.id}><div className="avatar">{member.name.slice(0,2).toUpperCase()}</div><div><b>{member.name}</b><small>{member.email}</small></div><span className="team-role">{member.role}</span><span className={member.active ? 'member-active' : 'member-inactive'}>{member.active ? 'Active' : 'Disabled'}</span></div>)}</div>
+            {teamUser?.role === 'admin' ? <form className="team-create-form" onSubmit={handleCreateEmployee}>
+              <h3>Add an employee</h3>
+              <label>Full name<input name="name" required maxLength={100} placeholder="Employee name" /></label>
+              <label>Email address<input name="email" type="email" required placeholder="employee@company.com" /></label>
+              <label>Temporary password<input name="password" type="password" minLength={12} required placeholder="At least 12 characters" /></label>
+              <label>Role<select name="role" defaultValue="operator"><option value="operator">Operator</option><option value="manager">Manager</option></select></label>
+              {teamAdminError && <p className="auth-error" role="alert">{teamAdminError}</p>}
+              <button className="primary-button" type="submit" disabled={teamAdminBusy}>{teamAdminBusy ? 'Creating…' : 'Create employee account'}</button>
+            </form> : <p className="modal-note">Only an administrator can create employee accounts.</p>}
+            {teamAdminError && teamUser?.role !== 'admin' && <p className="auth-error">{teamAdminError}</p>}
+          </div>
+        </div>}
         {reviewGenerated && <GeneratedJobReview key={selected.id} order={selected} onClose={() => setReviewGenerated(false)} onSave={updated => {
           setOrders(current => current.map(order => order.id === updated.id ? updated : order));
           setReviewGenerated(false);
