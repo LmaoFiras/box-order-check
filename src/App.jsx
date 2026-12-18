@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { generateJob, splitJobCards, applyApprovedSpecifications, enforceDimensionRule } from './generateJob.mjs';
-import { applyReferenceSpecifications } from './referenceSpecs.mjs';
+import { generateJob, splitJobCards, rebuildImportedCard, enforceDimensionRule } from './generateJob.mjs';
 import { printSheetHtml } from './printLayout.mjs';
 import { readDocumentWithAi } from './aiClient.mjs';
 import AiReading from './AiReading.jsx';
@@ -573,7 +572,7 @@ function Icon({ children }) { return <span className="icon" aria-hidden="true">{
 export default function App() {
   const [orders, setOrders] = useState(() => {
     if (typeof window === 'undefined') return startingOrders;
-    try { return (JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders).map(enforceDimensionRule); }
+    try { return (JSON.parse(window.localStorage.getItem('boxline.orders')) || startingOrders).map(rebuildImportedCard).map(enforceDimensionRule); }
     catch { return startingOrders; }
   });
   const [selectedId, setSelectedId] = useState('PO-4821');
@@ -716,8 +715,7 @@ export default function App() {
       }
       const attachment = { id: `${id}::po`, name: file.name, type: file.type };
       await saveDocument(attachment.id, file);
-      const references = await fetch('/api/reference-specs').then(r => r.ok ? r.json() : []).catch(() => []);
-      const newOrders = splitJobCards(job).map(card => ({ ...applyReferenceSpecifications(applyApprovedSpecifications(card, orders), references), attachments: { po: attachment }, sourceMethod: result.method }));
+      const newOrders = splitJobCards(job).map(card => ({ ...card, attachments: { po: attachment }, sourceMethod: result.method }));
       setOrders(current => [...newOrders, ...current]);
       setSelectedId(newOrders[0].id);
       setFilter('All orders');
@@ -736,12 +734,6 @@ export default function App() {
     setOrders(current => current.map(order => order.id === selected.id ? enforceDimensionRule({ ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) }) : order));
   }
 
-  async function loadReferenceSpecifications() {
-    const references = await fetch('/api/reference-specs').then(r => r.ok ? r.json() : []).catch(() => []);
-    const updated = applyReferenceSpecifications(selected, references);
-    if (updated === selected) { window.alert('No matching reference specifications were found.'); return; }
-    setOrders(current => current.map(order => order.id === selected.id ? updated : order));
-  }
 
   async function createOrder(event) {
     event.preventDefault();
@@ -942,7 +934,6 @@ export default function App() {
 
             <section className="panel detail-panel">
               <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" onClick={printJobCard}>Print job card</button></div>
-              {selected.generatedFromPo && <button type="button" className="print-job-button" onClick={loadReferenceSpecifications}>Load matching reference specifications</button>}
               {createPortal(<div className="excel-print-root" dangerouslySetInnerHTML={{ __html: orderLineItems(selected).map(line => printSheetHtml({ ...selected, lineItems: [line] })).join('') }} />, document.getElementById('print-root') || document.body)}
               {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
               {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
