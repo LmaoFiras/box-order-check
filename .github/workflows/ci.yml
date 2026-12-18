@@ -1,0 +1,39 @@
+name: Boxline CI
+
+on:
+  push:
+    branches:
+      - main
+      - auto-po-job-cards
+      - team-cloud-foundation
+  pull_request:
+    branches:
+      - main
+      - auto-po-job-cards
+      - team-cloud-foundation
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boxline-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Tests and production build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run automated tests
+        run: npm test
+      - name: Build production bundle
+        run: npm run build
