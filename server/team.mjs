@@ -281,5 +281,6 @@ export function createTeamHandler({ dataDir = process.env.BOXLINE_DATA_DIR || pa
     }
   }
 
+  handle.currentUser = currentUser;
   return handle;
 }
