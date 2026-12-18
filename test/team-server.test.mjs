@@ -20,7 +20,8 @@ async function request(handler, method, route, { body = {}, cookie = '' } = {}) 
     end(value = '') { this.output = value; }
   };
   await handler(req, res);
-  return { status: res.status, headers: res.headers, body: res.output ? JSON.parse(res.output) : {} };
+  const isJson = String(res.headers['Content-Type'] || '').includes('application/json');
+  return { status: res.status, headers: res.headers, body: res.output ? (isJson ? JSON.parse(String(res.output)) : Buffer.from(res.output)) : {} };
 }
 
 test('self-hosted team API bootstraps an admin and enforces operator status permissions', async t => {
@@ -82,4 +83,16 @@ test('self-hosted team API bootstraps an admin and enforces operator status perm
   const orders = await request(handler, 'GET', '/orders', { cookie: adminCookie });
   assert.equal(orders.status, 200);
   assert.equal(orders.body.orders.length, 1);
+
+  const upload = await request(handler, 'POST', '/files', {
+    cookie: adminCookie,
+    body: { id: 'JOB-100::po', name: 'purchase-order.pdf', type: 'application/pdf', dataBase64: Buffer.from('%PDF-test-file').toString('base64') }
+  });
+  assert.equal(upload.status, 201);
+  assert.equal(upload.body.file.name, 'purchase-order.pdf');
+
+  const download = await request(handler, 'GET', '/files/JOB-100::po', { cookie: operatorCookie });
+  assert.equal(download.status, 200);
+  assert.equal(download.headers['Content-Type'], 'application/pdf');
+  assert.equal(download.body.toString(), '%PDF-test-file');
 });
