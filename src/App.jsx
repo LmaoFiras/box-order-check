@@ -1036,7 +1036,54 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <>
+    <div className="mobile-monitor">
+      <header className="mobile-monitor-header">
+        <div><div className="mobile-brand"><span className="brand-mark">B</span><b>boxline</b></div><small>OWNER MONITORING · {teamUser?.name}</small></div>
+        <button onClick={handleSignOut}>Sign out</button>
+      </header>
+      {syncError && <div className="mobile-sync-error">{syncError}</div>}
+      <div className="mobile-monitor-stats">
+        <div><b>{orders.length}</b><small>Total orders</small></div>
+        <div><b>{orders.filter(order => order.status === 'Needs review').length}</b><small>Needs review</small></div>
+        <div><b>{orders.filter(order => order.status === 'In production').length}</b><small>In production</small></div>
+      </div>
+      <section className="mobile-order-section">
+        <div className="mobile-section-title"><h2>Orders</h2><span>{visibleOrders.length} shown</span></div>
+        <input className="mobile-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search customer or order…" />
+        <div className="mobile-order-list">
+          {visibleOrders.map(order => <button key={order.id} className={order.id === selected.id ? 'mobile-order-card selected' : 'mobile-order-card'} onClick={() => setSelectedId(order.id)}>
+            <div><b>{order.customer || 'Unnamed customer'}</b><span>{order.id}</span></div>
+            <div className="mobile-order-meta"><span className={'mobile-status status-' + String(order.status || '').toLowerCase().replace(/\s+/g, '-')}>{order.status}</span><small>Due {order.due || '—'}</small></div>
+          </button>)}
+          {!visibleOrders.length && <p className="mobile-empty">No matching orders.</p>}
+        </div>
+      </section>
+      <section className="mobile-order-detail">
+        <div className="mobile-section-title"><h2>Order details</h2><span>{selected.id}</span></div>
+        <div className="mobile-detail-grid">
+          <div><small>Customer</small><b>{selected.customer || '—'}</b></div>
+          <div><small>Supplier</small><b>{selected.supplier || '—'}</b></div>
+          <div><small>Status</small><b>{selected.status || '—'}</b></div>
+          <div><small>Delivery date</small><b>{selected.jobOrderDetails?.deliveryDate || selected.due || '—'}</b></div>
+          <div><small>Contact</small><b>{selected.companyContact || '—'}</b></div>
+          <div><small>Salesperson</small><b>{selected.salesperson || '—'}</b></div>
+          <div className="mobile-wide"><small>Delivery address</small><b>{selected.deliveryAddress || '—'}</b></div>
+        </div>
+        {selected.attachments?.po && storedDocumentUrls.po && <a className="mobile-document-link" href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open original purchase order ↗</a>}
+        <h3>Product specifications</h3>
+        {(orderLineItems(selected) || []).map((line, index) => <div className="mobile-product-card" key={line.lineId || index}>
+          <b>{line.po?.description || line.job?.description || 'Product line ' + (index + 1)}</b>
+          <div><span>PO dimensions</span><strong>{line.po?.size || '—'}</strong></div>
+          <div><span>Job dimensions</span><strong>{line.job?.size || '—'}</strong></div>
+          <div><span>Board / material</span><strong>{line.job?.board || line.po?.board || '—'}</strong></div>
+          <div><span>Quantity</span><strong>{line.job?.quantity || line.po?.quantity || '—'}</strong></div>
+        </div>)}
+        {selected.issues?.length > 0 && <div className="mobile-issues"><b>Items requiring attention</b>{selected.issues.map((issue, index) => <p key={index}>{issue}</p>)}</div>}
+      </section>
+      <footer className="mobile-monitor-footer">BOXLINE · PRIVATE OFFICE WORKSPACE</footer>
+    </div>
+    <div className="app-shell desktop-workspace">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
@@ -1169,6 +1216,7 @@ export default function App() {
         </div>}
       </main>
     </div>
+    </>
   );
 }
 
