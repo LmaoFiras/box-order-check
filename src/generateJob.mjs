@@ -40,17 +40,18 @@ export function generateJob({ result, suggestions, id, now = new Date() }) {
     const ply = clean(specText.match(/\b(\d{1,2})\s*[- ]?ply\b/i)?.[1]);
     const detailText = sourceLines.length === 1 ? specText + '\n' + text : specText;
     const printing = clean(source.production?.printing) || labeled(detailText, 'printing|print\\s+specification');
-    const joint = labeled(detailText, 'joint|joining');
-    const paperCombination = labeled(detailText, 'paper\\s+combination');
+    const joint = clean(source.production?.joint) || labeled(detailText, 'joint|joining');
+    const paperCombination = clean(source.production?.paperCombination) || labeled(detailText, 'paper\\s+combination');
     const sheet = labeled(detailText, 'sheet\\s+size').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
     const scoring = labeled(detailText, 'scoring\\s+size').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
     const job = {
-      description: po.description, size: boxDimensions ? po.size : '', board, quantity: po.quantity,
+      itemCode: po.itemCode, description: po.description, size: boxDimensions ? po.size : '', board, quantity: po.quantity,
       boxLength: boxDimensions?.[1] || '', boxWidth: boxDimensions?.[2] || '', boxHeight: boxDimensions?.[3] || '',
-      flute, ply, sheetWidth: sheet?.[1] || '', sheetLength: sheet?.[2] || '',
-      score1: scoring?.[1] || '', score2: scoring?.[2] || '', score3: scoring?.[3] || '',
+      flute: clean(source.production?.flute) || flute, ply: clean(source.production?.ply) || ply,
+      sheetWidth: clean(source.production?.sheetWidth) || sheet?.[1] || '', sheetLength: clean(source.production?.sheetLength) || sheet?.[2] || '',
+      score1: clean(source.production?.score1) || scoring?.[1] || '', score2: clean(source.production?.score2) || scoring?.[2] || '', score3: clean(source.production?.score3) || scoring?.[3] || '',
       paperColor: clean(source.production?.paperColor), paperCombination, joint, printing, colorCount: '',
-      deliveryMode: '', finishedQuantity: '', startingTime: '', endingTime: '', currentPrice: ''
+      deliveryMode: '', finishedQuantity: '', startingTime: '', endingTime: '', currentPrice: po.rate
     };
     const prefix = `Line ${index + 1}: `;
     if (!po.description) issues.push(prefix + 'description is missing.');
@@ -58,7 +59,7 @@ export function generateJob({ result, suggestions, id, now = new Date() }) {
     if (boxDimensions && !/\b(?:OD|outer|outside|external)\b/i.test(po.description)) issues.push(prefix + 'confirm whether the box dimensions are outside dimensions.');
     if (!board) issues.push(prefix + 'board specification is missing.');
     if (!Number.isFinite(number(po.quantity)) || number(po.quantity) <= 0) issues.push(prefix + 'quantity is missing or invalid.');
-    if (!ply || !flute) issues.push(prefix + 'ply or flute is not specified.');
+    if (!job.ply || !job.flute) issues.push(prefix + 'ply or flute is not specified.');
     if (!printing || !joint || !paperCombination) issues.push(prefix + 'printing, joint or paper combination needs a production specification.');
     if (!job.sheetWidth || !job.sheetLength || !job.score1 || !job.score2 || !job.score3) issues.push(prefix + 'sheet and scoring sizes need production specifications.');
     if (po.rate && po.amount) {
@@ -117,10 +118,53 @@ export function validateReviewedJob(job) {
     }
     if (Number.isFinite(number(po.amount))) subtotal += number(po.amount);
     const dims = clean(po.size).match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*mm$/i);
-    if (dims && [spec.boxLength, spec.boxWidth, spec.boxHeight].some((v, i) => number(v) !== Number(dims[i + 1]))) {
+    const approved = line.productionReference?.dimensions;
+    const matchesApproved = Array.isArray(approved) && approved.length === 3 &&
+      [spec.boxLength, spec.boxWidth, spec.boxHeight].every((v, i) => number(v) === number(approved[i]));
+    if (dims && !matchesApproved && [spec.boxLength, spec.boxWidth, spec.boxHeight].some((v, i) => number(v) !== Number(dims[i + 1]))) {
       issues.push(prefix + 'outside dimensions differ from the extracted PO dimensions.');
     }
   }
   if (job.totalValue && subtotal && Math.abs(number(job.totalValue) - subtotal) > 0.02) issues.push('PO subtotal does not match the line amounts.');
   return issues;
+}
+
+export function splitJobCards(job) {
+  if (!job.lineItems?.length) return [job];
+  return job.lineItems.map((line, index) => {
+    const id = job.lineItems.length === 1 ? job.id : `${job.id}-${index + 1}`;
+    const prefix = `Line ${index + 1}: `;
+    const issues = (job.issues || []).filter(issue => !/^Line \d+:/.test(issue) || issue.startsWith(prefix))
+      .map(issue => issue.startsWith(prefix) ? 'Line 1: ' + issue.slice(prefix.length) : issue);
+    return {
+      ...job, id, sourcePoId: job.id, sourceLineNumber: index + 1,
+      product: line.po.description || 'Unidentified product',
+      jobOrderDetails: { ...job.jobOrderDetails, jobNo: id },
+      lineItems: [line], issues, status: issues.length ? 'Needs review' : job.status,
+      poTotalValue: job.totalValue, totalValue: line.po.amount || '', tax: '', netTotal: ''
+    };
+  });
+}
+
+export function applyApprovedSpecifications(card, previousOrders) {
+  const normalize = value => clean(value).toLowerCase().replace(/\s+/g, ' ');
+  const line = card.lineItems?.[0];
+  if (!line?.po?.itemCode || !line.po.size || !line.po.board) return card;
+  const previous = previousOrders.find(order => order.sourceVerified &&
+    normalize(order.customer) === normalize(card.customer) &&
+    order.lineItems?.some(old => ['itemCode', 'size', 'board', 'description'].every(key =>
+      normalize(old.po?.[key]) === normalize(line.po[key]))));
+  const old = previous?.lineItems.find(item => ['itemCode', 'size', 'board', 'description'].every(key =>
+    normalize(item.po?.[key]) === normalize(line.po[key])));
+  if (!old?.job) return card;
+  const keys = ['boxLength', 'boxWidth', 'boxHeight', 'flute', 'ply', 'sheetWidth', 'sheetLength',
+    'score1', 'score2', 'score3', 'paperColor', 'paperCombination', 'joint', 'printing', 'colorCount'];
+  const job = { ...line.job };
+  for (const key of keys) if (clean(old.job[key])) job[key] = old.job[key];
+  const productionReference = { jobId: previous.id, dimensions: [job.boxLength, job.boxWidth, job.boxHeight] };
+  const updated = { ...card, lineItems: [{ ...line, job, productionReference }] };
+  const remaining = validateReviewedJob({ ...updated, sourceVerified: true });
+  const globalIssues = (card.issues || []).filter(issue => !/^Line [0-9]+:/.test(issue));
+  return { ...updated, issues: [...new Set([...globalIssues, ...remaining]), 'Production specifications copied from ' + previous.id + '. Confirm the new PO before release.'],
+    status: 'Needs review', risk: 'medium' };
 }
