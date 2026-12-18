@@ -12,12 +12,12 @@ function labeled(text, labels) {
 
 export function generateJob({ result, suggestions, id, now = new Date() }) {
   const text = clean(result.text);
-  const poNumber = labeled(text, 'P\\.?O\\.?\\s*(?:no\\.?|number)|L\\.?P\\.?O\\.?\\s*(?:no\\.?|number)|purchase\\s+order\\s*(?:no\\.?|number)');
-  const poDate = labeled(text, 'P\\.?O\\.?\\s*date|L\\.?P\\.?O\\.?\\s*date|purchase\\s+order\\s+date');
+  const poNumber = result.extractedPo?.poNumber || labeled(text, 'P\\.?O\\.?\\s*(?:no\\.?|number)|L\\.?P\\.?O\\.?\\s*(?:no\\.?|number)|purchase\\s+order\\s*(?:no\\.?|number)');
+  const poDate = result.extractedPo?.poDate || labeled(text, 'P\\.?O\\.?\\s*date|L\\.?P\\.?O\\.?\\s*date|purchase\\s+order\\s+date');
   const dueValue = labeled(text, 'delivery\\s+date|due\\s+date|required\\s+by|ship\\s+date');
-  const due = /\d/.test(dueValue) && /[a-z/.-]/i.test(dueValue) ? dueValue : '';
+  const due = result.extractedPo?.deliveryDate || (/^(?:asap|immediate)$/i.test(dueValue) || (/\d/.test(dueValue) && /[a-z/.-]/i.test(dueValue)) ? dueValue : '');
   const customer = clean(suggestions.customer);
-  const issues = [];
+  const issues = [...(result.extractedPo?.warnings || [])];
   if (!customer) issues.push('Customer could not be identified from the PO.');
   if (!poNumber) issues.push('PO number could not be identified from the PO.');
   if (!due) issues.push('Delivery date could not be identified from the PO.');
@@ -36,17 +36,20 @@ export function generateJob({ result, suggestions, id, now = new Date() }) {
     const boxDimensions = dimensions && !sheetSize ? dimensions : null;
     const board = po.board;
     const specText = [po.description, board].join(' ');
-    const flute = clean(specText.match(/\b([A-Z]{1,2})\s*[- ]?flute\b/i)?.[1]).toUpperCase();
+    const flute = clean(specText.match(/\b([A-Z]{1,2})\s*[- ]?flute\b/i)?.[1] || specText.match(/\b([ABC]\s*\+\s*[ABC])\b/i)?.[1]).toUpperCase();
     const ply = clean(specText.match(/\b(\d{1,2})\s*[- ]?ply\b/i)?.[1]);
     const detailText = sourceLines.length === 1 ? specText + '\n' + text : specText;
-    const printing = labeled(detailText, 'printing|print\\s+specification');
+    const printing = clean(source.production?.printing) || labeled(detailText, 'printing|print\\s+specification');
     const joint = labeled(detailText, 'joint|joining');
     const paperCombination = labeled(detailText, 'paper\\s+combination');
+    const sheet = labeled(detailText, 'sheet\\s+size').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
+    const scoring = labeled(detailText, 'scoring\\s+size').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
     const job = {
       description: po.description, size: boxDimensions ? po.size : '', board, quantity: po.quantity,
       boxLength: boxDimensions?.[1] || '', boxWidth: boxDimensions?.[2] || '', boxHeight: boxDimensions?.[3] || '',
-      flute, ply, sheetWidth: '', sheetLength: '', score1: '', score2: '', score3: '',
-      paperColor: '', paperCombination, joint, printing, colorCount: '',
+      flute, ply, sheetWidth: sheet?.[1] || '', sheetLength: sheet?.[2] || '',
+      score1: scoring?.[1] || '', score2: scoring?.[2] || '', score3: scoring?.[3] || '',
+      paperColor: clean(source.production?.paperColor), paperCombination, joint, printing, colorCount: '',
       deliveryMode: '', finishedQuantity: '', startingTime: '', endingTime: '', currentPrice: ''
     };
     const prefix = `Line ${index + 1}: `;
@@ -57,6 +60,7 @@ export function generateJob({ result, suggestions, id, now = new Date() }) {
     if (!Number.isFinite(number(po.quantity)) || number(po.quantity) <= 0) issues.push(prefix + 'quantity is missing or invalid.');
     if (!ply || !flute) issues.push(prefix + 'ply or flute is not specified.');
     if (!printing || !joint || !paperCombination) issues.push(prefix + 'printing, joint or paper combination needs a production specification.');
+    if (!job.sheetWidth || !job.sheetLength || !job.score1 || !job.score2 || !job.score3) issues.push(prefix + 'sheet and scoring sizes need production specifications.');
     if (po.rate && po.amount) {
       const quantity = number(po.quantity), rate = number(po.rate), amount = number(po.amount);
       if (![quantity, rate, amount].every(Number.isFinite) || Math.abs(quantity * rate - amount) > 0.02) {
@@ -102,6 +106,9 @@ export function validateReviewedJob(job) {
     }
     for (const [key, label] of [['board', 'board'], ['flute', 'flute'], ['ply', 'ply'], ['printing', 'printing'], ['joint', 'joint'], ['paperCombination', 'paper combination']]) {
       if (!clean(spec[key])) issues.push(prefix + label + ' is missing.');
+    }
+    if (![spec.sheetWidth, spec.sheetLength, spec.score1, spec.score2, spec.score3].every(v => number(v) > 0)) {
+      issues.push(prefix + 'sheet and scoring sizes are required.');
     }
     if (!(number(po.quantity) > 0)) issues.push(prefix + 'PO quantity is invalid.');
     if (number(po.quantity) !== number(spec.quantity)) issues.push(prefix + 'job quantity differs from the PO.');
