@@ -14,6 +14,7 @@ Boxline is being built to run on the company's own office server. It does not re
 - Mobile, read-only monitoring dashboard for viewing orders and specifications.
 - Browser clients refresh shared orders every five seconds.
 - AI reading endpoints require a Boxline login; only admins can configure the server's OpenAI key.
+- Standard OCR uses locally bundled Tesseract worker/WASM/language assets; no OCR or font CDN is needed at runtime.
 
 ## Run locally
 
