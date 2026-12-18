@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { generateJob } from './generateJob.mjs';
+import GeneratedJobReview from './GeneratedJobReview.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { createWorker } from 'tesseract.js';
@@ -225,12 +227,6 @@ function parsePipeDelimitedItems(lines) {
       const unit = columns.unitIndex >= 0 ? cells[columns.unitIndex] : '';
       const rate = cells[columns.rateIndex] || '';
       const amount = cells[columns.amountIndex] || '';
-      if (!numericCell(quantityValue) && numericCell(rate) && numericCell(amount)) {
-        const derivedQuantity = numericValue(amount) / numericValue(rate);
-        if (Number.isFinite(derivedQuantity) && derivedQuantity > 0 && Math.abs(derivedQuantity - Math.round(derivedQuantity)) < 0.0001) {
-          quantityValue = String(Math.round(derivedQuantity));
-        }
-      }
       if (numericCell(quantityValue) && numericCell(rate) && numericCell(amount)) {
         const description = cells[columns.descriptionIndex] || '';
         current = { description: description ? [description] : [], quantity: `${quantityValue}${unit ? ` ${unit}` : ''}`, rate, amount };
@@ -262,10 +258,6 @@ function parseScannedProductLines(lines) {
   const rate = rateAndAmount?.[1] || '';
   const amount = rateAndAmount?.[2] || '';
   let quantity = explicitQuantity ? `${explicitQuantity[1]} ${explicitQuantity[2]}` : '';
-  if (!quantity && rate && amount) {
-    const derived = numericValue(amount) / numericValue(rate);
-    if (Number.isFinite(derived) && derived > 0 && Math.abs(derived - Math.round(derived)) < 0.0001) quantity = `${Math.round(derived)} Nos`;
-  }
 
   return starts.map((start, itemIndex) => {
     const nextStart = starts[itemIndex + 1] ?? cleaned.length;
@@ -517,11 +509,7 @@ async function readDocument(file, onProgress) {
   const extension = file.name.split('.').pop()?.toLowerCase();
   if (['xlsx', 'xlsm', 'csv'].includes(extension)) {
     const text = await readSpreadsheet(file);
-    const extracted = parseJobOrderText(text);
-    const lineItems = extracted.line.description || extracted.line.size || extracted.line.quantity
-      ? [{ itemCode: '', ...extracted.line }]
-      : [];
-    return { text, method: 'Excel worksheet', confidence: null, lineItems, jobOrderDetails: extracted.header };
+    return { text, method: 'Spreadsheet', confidence: null, lineItems: parsePurchaseOrderItems(text.split(/\r?\n/)) };
   }
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   if (!isPdf && !file.type.startsWith('image/')) throw new Error('Choose a PDF or image file.');
@@ -582,6 +570,9 @@ export default function App() {
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [intakeBusy, setIntakeBusy] = useState(false);
+  const [intakeError, setIntakeError] = useState('');
+  const [reviewGenerated, setReviewGenerated] = useState(false);
   const [sourceFiles, setSourceFiles] = useState({ po: null, job: null });
   const [lineArtworkFiles, setLineArtworkFiles] = useState({});
   const [readStatus, setReadStatus] = useState({});
@@ -685,6 +676,45 @@ export default function App() {
       setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${suggestionText}. Review before saving.` }));
     } catch (error) {
       setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${error.message || 'Could not read this file. Enter its details manually.'}` }));
+    }
+  }
+
+  async function generateFromPurchaseOrder(event) {
+    const file = event.currentTarget.files?.[0];
+    if (!file || intakeBusy) return;
+    setIntakeBusy(true);
+    setIntakeError('');
+    setReadStatus({});
+    try {
+      const result = await readDocument(file, (status, progress) => {
+        if (status === 'recognizing text') {
+          setReadStatus({ po: `Reading scanned text ${Math.round(progress * 100)}%` });
+        }
+      });
+      const suggestions = suggestFieldsFromText(result.text);
+      const id = `JOB-${Date.now().toString(36).toUpperCase()}-${newLineId().slice(-6).toUpperCase()}`;
+      const job = generateJob({ result, suggestions, id });
+      const duplicate = job.jobOrderDetails.lpoNumber && orders.some(order =>
+        normalizeValue(order.jobOrderDetails?.lpoNumber || '') === normalizeValue(job.jobOrderDetails.lpoNumber) &&
+        normalizeValue(order.customer || '') === normalizeValue(job.customer));
+      if (duplicate) {
+        setIntakeError('This customer and PO number already exist. Open the existing order to avoid a duplicate job.');
+        return;
+      }
+      const attachment = { id: `${id}::po`, name: file.name, type: file.type };
+      await saveDocument(attachment.id, file);
+      const newOrder = { ...job, attachments: { po: attachment }, sourceMethod: result.method };
+      setOrders(current => [newOrder, ...current]);
+      setSelectedId(id);
+      setFilter('All orders');
+      setQuery('');
+      setIsAddOpen(false);
+    } catch (error) {
+      setIntakeError(error.message || 'The PO could not be read or saved. Please try again.');
+    } finally {
+      setIntakeBusy(false);
+      setReadStatus({});
+      event.target.value = '';
     }
   }
 
@@ -859,8 +889,8 @@ export default function App() {
 
         <section className="page">
           <div className="page-heading">
-            <div><div className="eyebrow">TUESDAY, 17 DECEMBER 2026</div><h1>Order desk</h1><p>Check every order before it reaches the production floor.</p></div>
-            <button className="primary-button" onClick={() => setIsAddOpen(true)}><span>＋</span> Add purchase order</button>
+            <div><div className="eyebrow">TUESDAY, 17 DECEMBER 2026</div><h1>Order desk</h1><p>Generate job cards from purchase orders and track production checks.</p></div>
+            <button className="primary-button" onClick={() => { setIntakeError(''); setIsAddOpen(true); }}><span>＋</span> Add purchase order</button>
           </div>
 
           <div className="stats">
@@ -874,7 +904,7 @@ export default function App() {
             <section className="panel queue-panel">
               <div className="panel-heading queue-heading"><div><h2>Purchase orders</h2><p>Incoming work across both factories</p></div><button className="filter-button">Latest first⌄</button></div>
               <div className="queue-toolbar">
-                <div className="tabs">{['All orders', 'Needs review', 'Approved', 'In production'].map(item => <button key={item} className={filter === item ? 'tab selected' : 'tab'} onClick={() => setFilter(item)}>{item}{item === 'Needs review' && <span className="tab-badge">{orders.filter(o => o.status === item).length}</span>}</button>)}</div>
+                <div className="tabs">{['All orders', 'Needs review', 'Generated', 'Approved', 'In production'].map(item => <button key={item} className={filter === item ? 'tab selected' : 'tab'} onClick={() => setFilter(item)}>{item}{item === 'Needs review' && <span className="tab-badge">{orders.filter(o => o.status === item).length}</span>}</button>)}</div>
                 <label className="search"><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search orders..." /></label>
               </div>
               <div className="order-list">
@@ -891,7 +921,7 @@ export default function App() {
             <section className="panel detail-panel">
               <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" onClick={printJobCard}>Print job card</button></div>
               <section className="print-job-card">
-                <header><h1>PURE PACK BOXES IND LLC</h1><p>Sharjah, UAE</p><h2>JOB CARD</h2></header>
+                <header><h1>PURE PACK BOXES IND LLC</h1><p>Sharjah, UAE</p><h2>JOB CARD</h2>{selected.generatedFromPo && selected.status === 'Needs review' && <p>HOLD — Production specifications require review</p>}</header>
                 <div className="print-job-meta">
                   <div><b>Customer name</b><span>{selected.jobOrderDetails?.customerName || selected.customer}</span></div>
                   <div><b>Job No</b><span>{selected.jobOrderDetails?.jobNo || selected.id}</span></div>
@@ -916,9 +946,9 @@ export default function App() {
                 })}
                 <footer><span>Prepared by: ____________________</span><span>Checked by: ____________________</span><span>Production: ____________________</span></footer>
               </section>
-              {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b><p>{selected.issues[0]}</p></div></div>}
-              {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>Purchase order and job order details match.</p></div></div>}
-              <div className="comparison-title"><div><h3>Order comparison</h3><p>Purchase order vs. job order</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
+              {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
+              {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
+              <div className="comparison-title"><div><h3>Order comparison</h3><p>{selected.generatedFromPo ? 'Purchase order and generated job card' : 'Purchase order vs. job order'}</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
               <div className="line-comparisons">
                 {orderLineItems(selected).map((line, index) => {
                   const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
@@ -951,60 +981,33 @@ export default function App() {
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
               <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
-                {selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
+                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
               </div>
             </section>
           </div>
           <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> DEMO DATA — saved in this browser only</span></footer>
         </section>
-        {isAddOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsAddOpen(false); }}>
-          <form className="order-modal" onSubmit={createOrder}>
-            <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2>Add purchase order</h2><p>Enter the customer order and job order details to compare them.</p></div><button className="modal-close" type="button" onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
-            <div className="modal-meta-grid">
-              <label>Buyer / customer company<input name="customer" placeholder="Company placing the order" required /></label>
-              <label>Supplier / vendor<input name="supplier" placeholder="Company making the boxes" /></label>
-              <label>Company contact number<input name="companyContact" placeholder="e.g. +971 4 2671777" /></label>
-              <label>Company TRN<input name="companyTrn" placeholder="Tax registration number" /></label>
-              <label>Supplier TRN<input name="supplierTrn" placeholder="Supplier tax registration number" /></label>
-              <label>Due date<input name="due" placeholder="e.g. 24 Dec 2026" required /></label>
-              <label>Payment terms (days)<input name="paymentDays" type="number" min="0" placeholder="e.g. 90" /></label>
-              <label>Delivery address<input name="deliveryAddress" placeholder="Enter destination if not clearly shown on PO" /></label>
-              <label>Salesperson<input name="salesperson" placeholder="Person who received this order" /></label>
-            </div>
-            <div className="upload-pair two-upload-cards">
-              {[["po","Customer purchase order","PDF or photo"],["job","Job order / card","Excel, PDF, or photo"]].map(([prefix,title,hint]) => <section className="upload-card" key={prefix}>
-                <div className="upload-card-heading"><div><b>{title}</b><small>{hint}</small></div><label className="upload-button" htmlFor={`upload-${prefix}`}>Choose file</label><input id={`upload-${prefix}`} type="file" accept={prefix === 'job' ? 'application/pdf,image/*,.xlsx,.xlsm,.csv' : 'application/pdf,image/*'} onChange={event => handleDocumentUpload(prefix,event)} /></div>
-                <div className="upload-status">{readStatus[prefix] || sourceFiles[prefix]?.name || 'No file selected'}</div>
-                {recognizedText[prefix] && <details className="read-preview"><summary>Review text read from this file</summary><pre>{recognizedText[prefix].slice(0,1800)}</pre></details>}
-              </section>)}
-            </div>
-            <section className="job-header-editor">
-              <div className="job-section-heading"><div><h3>Job card information</h3><p>Capture the header details from the factory job card. Imported values stay editable for review.</p></div></div>
-              <div className="job-header-fields">{jobHeaderFields.map(([key,label]) => <label key={key}>{label}<input value={jobOrderDetails[key] || ''} onChange={event => setJobOrderDetails(current => ({ ...current, [key]: event.target.value }))} placeholder={label} /></label>)}</div>
-            </section>
-            <div className="line-item-editor-heading"><div><h3>Products on this purchase order</h3><p>Add one row for each size / product line. Job-card details and artwork are attached to the matching row.</p></div><button type="button" className="add-line-button" onClick={() => setLineItems(current => [...current, emptyLineItem()])}>＋ Add product line</button></div>
-            <div className="line-item-editor-list">{lineItems.map((line, index) => <section className="line-item-editor" key={index}>
-              <div className="line-item-editor-title"><b>Product line {index + 1}</b><div className="line-item-editor-actions"><button type="button" className="copy-po-button" onClick={() => copyPurchaseOrderToJobCard(index)}>Copy PO details to job card</button>{lineItems.length > 1 && <button type="button" onClick={() => removeLineItem(index)}>Remove</button>}</div></div>
-              <div className="line-item-sides">{[['po','Purchase order'],['job','Job card']].map(([side,title]) => <div className="line-item-side" key={side}><h4>{title}</h4><div className="line-item-fields">{(side === 'po' ? productFields : jobProductFields).map(([key,label]) => <label key={key}>{label}<input value={line[side][key]} onChange={event => updateLineItem(index, side, key, event.target.value)} placeholder={label} /></label>)}</div>{side === 'job' && <><h5 className="job-subheading">Production specifications</h5><div className="line-item-fields job-spec-fields">{jobProductionFields.map(([key,label]) => <label key={key}>{label}{key === 'paperColor' ? <select value={line.job[key] || ''} onChange={event => updateLineItem(index,'job',key,event.target.value)}><option value="">Select</option><option>Brown</option><option>White</option><option>Brown / White</option></select> : key === 'joint' ? <select value={line.job[key] || ''} onChange={event => updateLineItem(index,'job',key,event.target.value)}><option value="">Select</option><option>Glue</option><option>Pin</option></select> : <input value={line.job[key] || ''} onChange={event => updateLineItem(index, 'job', key, event.target.value)} placeholder={label} />}</label>)}</div></>}</div>)}</div>
-              <div className="line-note-toggle"><label><input type="checkbox" checked={Boolean(line.additionalDescriptionEnabled)} onChange={event => updateLineNote(index,'additionalDescriptionEnabled',event.target.checked)} /><span>Add a last-minute description</span></label></div>
-              {line.additionalDescriptionEnabled && <div className="line-note-fields"><label>Provided by<select value={line.additionalDescriptionBy || 'customer'} onChange={event => updateLineNote(index,'additionalDescriptionBy',event.target.value)}><option value="customer">Customer / buyer</option><option value="supplier">Supplier / our company</option></select></label><label>Additional description<textarea value={line.additionalDescription || ''} onChange={event => updateLineNote(index,'additionalDescription',event.target.value)} placeholder="Enter the extra product instructions or details" rows={3} /></label></div>}
-              <div className="line-artwork-card"><div><b>Artwork / design for product line {index + 1}</b><small>Attach this line's design file, in any common design format</small></div><label className="upload-button" htmlFor={`upload-artwork-${line.lineId}`}>Choose artwork</label><input id={`upload-artwork-${line.lineId}`} type="file" onChange={event => handleDocumentUpload(`artwork:${line.lineId}`,event)} /><span className="upload-status">{readStatus[`artwork:${line.lineId}`] || 'No artwork attached to this line'}</span></div>
-            </section>)}</div>
-            <div className="order-total-editor">
-              <h3>Purchase order totals</h3>
-              <div className="order-total-fields">
-                <label>Total value<input name="totalValue" value={orderTotals.totalValue} onChange={event => setOrderTotals(current => ({ ...current, totalValue: event.target.value }))} placeholder="Sum before tax" /></label>
-                <label>Tax<input name="tax" value={orderTotals.tax} onChange={event => setOrderTotals(current => ({ ...current, tax: event.target.value }))} placeholder="Enter 0 if no tax" /></label>
-                <label>Net total (calculated)<input value={orderTotals.totalValue && orderTotals.tax ? (numericValue(orderTotals.totalValue) + numericValue(orderTotals.tax)).toFixed(2) : orderTotals.netTotal} readOnly placeholder="Total value + tax" /></label>
+        {reviewGenerated && <GeneratedJobReview key={selected.id} order={selected} onClose={() => setReviewGenerated(false)} onSave={updated => {
+          setOrders(current => current.map(order => order.id === updated.id ? updated : order));
+          setReviewGenerated(false);
+        }} />}
+        {isAddOpen && <div className="modal-backdrop" onMouseDown={event => { if (!intakeBusy && event.target === event.currentTarget) setIsAddOpen(false); }}>
+          <div className="order-modal intake-modal" role="dialog" aria-modal="true" aria-labelledby="intake-title">
+            <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2 id="intake-title">Generate a job card</h2><p>Upload the customer purchase order. Boxline will extract its details and create the job card automatically.</p></div><button className="modal-close" type="button" disabled={intakeBusy} onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
+            <section className="upload-card">
+              <div className="upload-card-heading"><div><b>Customer purchase order</b><small>PDF, image, XLSX or CSV</small></div><label className="upload-button" htmlFor="generate-po">{intakeBusy ? 'Reading…' : 'Choose PO'}</label>
+                <input id="generate-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" disabled={intakeBusy} onChange={generateFromPurchaseOrder} />
               </div>
-            </div>
-            <div className="modal-note">Each product line is checked separately. Attach the design for that specific line; it stays linked to the line when saved. Missing dimensions, board details, or quantity will be held for review.</div>
-            <div className="modal-actions"><button type="button" className="return-button" onClick={() => setIsAddOpen(false)}>Cancel</button><button type="submit" className="approve-button">Run checks and save <span>→</span></button></div>
-          </form>
+              <div className="upload-status" role="status">{intakeBusy ? readStatus.po || 'Reading the purchase order and generating the job card…' : 'Generation starts when you select the file.'}</div>
+            </section>
+            {intakeError && <p role="alert" className="modal-note">{intakeError}</p>}
+            <div className="modal-note">The original PO is saved with the generated job card. Missing or uncertain specifications are marked for review before production.</div>
+          </div>
         </div>}
       </main>
     </div>
   );
 }
+
 
 
