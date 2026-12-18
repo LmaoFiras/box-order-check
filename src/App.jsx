@@ -797,6 +797,7 @@ export default function App() {
   }
 
   function updateStatus(status) {
+    if (teamUser?.role === 'operator') return;
     if (status === 'Approved' && hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
     setOrders(current => current.map(order => order.id === selected.id ? enforceDimensionRule({ ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) }) : order));
   }
@@ -1052,7 +1053,7 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <div className="breadcrumbs">Operations <span>/</span> <b>Order desk</b></div>
-          <div className="top-actions"><span className="sync"><i /> All changes saved</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">AM</div></div>
+          <div className="top-actions"><span className="sync"><i /> All changes saved</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div></div>
         </header>
         {syncError && <div className="sync-error" role="alert">{syncError}</div>}
 
@@ -1125,8 +1126,8 @@ export default function App() {
               <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
               </div>
-              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Reviewed by Alex</b><small>Automated checks completed · just now</small></span></div>
-                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div> : <div className="approved-label">✓ {selected.status}</div>}
+              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">AM</div><span><b>Signed in as {teamUser?.name}</b><small>{teamUser?.role} · Office workspace</small></span></div>
+                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? (teamUser?.role === 'operator' ? <div className="approved-label">Awaiting manager approval</div> : <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div>) : <div className="approved-label">✓ {selected.status}</div>}
               </div>
             </section>
           </div>
