@@ -8,6 +8,14 @@ Each distinct PO product line generates its own job card and job number. Cards r
 
 When a previously reviewed card matches the customer, item code, description, PO dimensions and board, its production specifications can be reused. The new card identifies the reference and remains subject to review. No universal dimension allowance is assumed.
 
+## Reference sheets and printing
+
+The print sheet follows the cell positions in the supplied spreadsheet images. It uses a scalable visual layout. For exact Excel cell definitions or printer settings, the original workbook is required.
+
+Place approved reference specifications in `server/reference-specs.local.json` or set `BOXLINE_REFERENCE_FILE` to a JSON file. This local file is excluded from Git. The endpoint returns an array of objects with `referenceName`, `customer`, `poNumber`, `itemCode`, `poSize`, `header` and `job`. The header and job keys match the fields in the generated card. An optional `designConflict` requires explicit resolution. An optional `allowedBlankFields` lists intentionally blank production fields.
+
+References match the customer, PO number, item code and PO dimensions. A reference can be loaded onto an existing card. Width greater than length blocks approval. Check any design conflicts before releasing production.
+
 ## AI reading
 
 Enable **Use OpenAI to read this PO** in the intake dialog. Configure an OpenAI API key there for the current server session, or set `OPENAI_API_KEY` before starting the server. The optional `OPENAI_MODEL` environment variable selects a compatible vision and structured-output model. The default is `gpt-4.1-mini`.
