@@ -1,4 +1,4 @@
-import { cp, copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,10 @@ await mkdir(languageTarget, { recursive: true });
 await rm(coreTarget, { recursive: true, force: true });
 await mkdir(coreTarget, { recursive: true });
 await copyFile(workerSource, path.join(workerTarget, 'worker.min.js'));
-await cp(coreSource, coreTarget, { recursive: true });
+const coreFiles = (await readdir(coreSource)).filter(name => name.startsWith('tesseract-core'));
+if (!coreFiles.some(name => name.includes('simd-lstm')) || !coreFiles.some(name => name.includes('wasm.js'))) {
+  throw new Error('The installed Tesseract.js-core package is missing required WASM runtime files.');
+}
+for (const name of coreFiles) await copyFile(path.join(coreSource, name), path.join(coreTarget, name));
 await copyFile(languageSource, path.join(languageTarget, 'eng.traineddata.gz'));
 process.stdout.write('Copied Tesseract worker, WASM core and English language data into public assets.\n');
