@@ -1,3 +1,7 @@
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+
 const object = properties => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false
 });
@@ -41,8 +45,47 @@ export async function readPoWithAi({ filename, dataUrl, apiKey, model = 'gpt-4.1
   return extracted;
 }
 
-export function createAiHandler({ authorize } = {}) {
+export function createAiHandler({ authorize, dataDir = process.env.BOXLINE_DATA_DIR || path.resolve('.boxline-data') } = {}) {
   let key = process.env.OPENAI_API_KEY || '';
+  let enabled = Boolean(key && process.env.BOXLINE_AI_ENABLED === '1');
+  let storedKey = null;
+  const settingsPath = path.join(dataDir, 'ai-settings.json');
+  let loading;
+  let configQueue = Promise.resolve();
+  function loadSettings() {
+    return loading ||= (async () => {
+      try {
+        const settings = JSON.parse(await readFile(settingsPath, 'utf8'));
+        if ((settings.apiKey !== null && typeof settings.apiKey !== 'string') || typeof settings.enabled !== 'boolean') throw new Error('Invalid AI settings.');
+        storedKey = settings.apiKey;
+        key = storedKey ?? (process.env.OPENAI_API_KEY || '');
+        if (settings.enabled && !key) throw new Error('Invalid AI settings.');
+        enabled = settings.enabled;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    })();
+  }
+  function saveSettings(data) {
+    const operation = configQueue.then(async () => {
+      const nextKey = data.apiKey === undefined ? key : data.apiKey.trim();
+      const nextStoredKey = data.apiKey === undefined ? storedKey : nextKey;
+      const nextEnabled = data.enabled === undefined ? enabled : data.enabled;
+      if (nextEnabled && !nextKey) return false;
+      await mkdir(dataDir, {recursive:true, mode:0o700});
+      const temporary = settingsPath + '.' + randomUUID() + '.tmp';
+      try {
+        await writeFile(temporary, JSON.stringify({apiKey:nextStoredKey,enabled:nextEnabled}), {mode:0o600,flag:'wx'});
+        await rename(temporary, settingsPath);
+      } finally { await unlink(temporary).catch(()=>{}); }
+      key = nextKey;
+      storedKey = nextStoredKey;
+      enabled = nextEnabled;
+      return true;
+    });
+    configQueue = operation.catch(()=>{});
+    return operation;
+  }
   const send = (res, status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data));
@@ -53,9 +96,14 @@ export function createAiHandler({ authorize } = {}) {
     const user = authorize ? await authorize(req) : null;
     if (!user) return send(res, 401, { error: 'Sign in to Boxline to use AI reading.' });
     if (path === '/api/ai/config' && user.role !== 'admin') return send(res, 403, { error: 'Only an administrator can configure the AI key.' });
-    if (path === '/api/ai/status' && req.method === 'GET') return send(res, 200, { configured: Boolean(key) });
+    try { await loadSettings(); }
+    catch { return send(res, 500, {error:'Workspace AI settings could not be loaded.'}); }
+    if (path === '/api/ai/extract' && (!['admin','sales'].includes(user.role) || !enabled)) return send(res, 403, { error: 'AI reading is not enabled for this account.' });
+    if (path === '/api/ai/status' && req.method === 'GET') return send(res, 200, user.role === 'admin' ? { configured: Boolean(key), enabled } : {enabled});
     if (req.method !== 'POST' || !['/api/ai/config', '/api/ai/extract'].includes(path)) return send(res, 404, { error: 'Not found.' });
-    if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(res, 403, { error: 'Use the local app.' });
+    try {
+      if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(res, 403, { error: 'Use the local app.' });
+    } catch { return send(res, 403, { error: 'Use the local app.' }); }
     try {
       let body = '';
       for await (const chunk of req) {
@@ -64,9 +112,12 @@ export function createAiHandler({ authorize } = {}) {
       }
       const data = JSON.parse(body);
       if (path === '/api/ai/config') {
-        if (typeof data.apiKey !== 'string' || !data.apiKey.trim()) return send(res, 400, { error: 'Enter an API key.' });
-        key = data.apiKey.trim();
-        return send(res, 200, { configured: true });
+        if (!data || typeof data !== 'object' || Array.isArray(data) ||
+            (data.apiKey !== undefined && (typeof data.apiKey !== 'string' || !data.apiKey.trim())) ||
+            (data.enabled !== undefined && typeof data.enabled !== 'boolean') ||
+            (data.apiKey === undefined && data.enabled === undefined)) return send(res, 400, { error: 'Enter a key or choose the reading setting.' });
+        if (!await saveSettings(data)) return send(res, 400, { error: 'Configure an API key first.' });
+        return send(res, 200, { configured: Boolean(key), enabled });
       }
       if (!key) return send(res, 400, { error: 'Configure an OpenAI API key first.' });
       if (typeof data.filename !== 'string' || !/\.(pdf|png|jpe?g|webp|gif|xlsx|csv)$/i.test(data.filename) ||

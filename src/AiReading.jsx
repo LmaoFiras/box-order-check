@@ -1,25 +1,46 @@
 import React, { useEffect, useState } from 'react';
 import { aiRequest } from './aiClient.mjs';
 
-export default function AiReading({ enabled, setEnabled, canConfigure = false }) {
-  const [configured, setConfigured] = useState(false);
+export default function AiReading() {
+  const [settings, setSettings] = useState(null);
   const [key, setKey] = useState('');
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    aiRequest('status').then(s => setConfigured(s.configured)).catch(() => setMessage('AI service is unavailable.'));
+    let active = true;
+    aiRequest('status').then(value => { if (active) setSettings(value); })
+      .catch(() => { if (active) setMessage('AI settings are unavailable.'); });
+    return () => { active = false; };
   }, []);
-  async function configure() {
+
+  async function update(values) {
+    setBusy(true);
+    setMessage('');
     try {
-      await aiRequest('config', { apiKey: key });
-      setKey(''); setConfigured(true); setMessage('AI key configured for this server session.');
-    } catch (error) { setMessage(error.message); }
+      const result = await aiRequest('config', values);
+      setSettings(result);
+      setKey('');
+      setMessage('AI reading settings saved for the workspace.');
+    } catch (error) {
+      setMessage(error.message || 'AI settings could not be saved.');
+    } finally { setBusy(false); }
   }
-  return <section className="upload-card">
-    <label><input type="checkbox" checked={enabled} disabled={!configured && !canConfigure} onChange={e => setEnabled(e.target.checked)} /> Use OpenAI to read this PO</label>
-    <p>When enabled, the uploaded PO is sent to OpenAI and API charges may apply.</p>
-    {!configured && canConfigure && <div><input type="password" aria-label="OpenAI API key" placeholder="OpenAI API key" value={key} onChange={e => setKey(e.target.value)} />
-      <button type="button" onClick={configure} disabled={!key.trim()}>Configure key</button></div>}
-    {!configured && !canConfigure && <small>AI reading has not been configured by an administrator. Standard local extraction remains available.</small>}
-    {message && <small role="status">{message}</small>}
-  </section>;
+
+  return <details className="ai-settings">
+    <summary>AI document reading</summary>
+    <p>Workspace setting for administrators. When enabled, new POs from administrators and salespeople are sent to OpenAI for reading. API charges apply to the configured key.</p>
+    <p>The setting applies to everyone in this workspace. Local reading remains available if AI fails.</p>
+    {settings && <>
+      <p>{settings.configured ? 'API key configured' : 'API key not configured'}</p>
+      <label className="ai-settings-key">OpenAI API key
+        <input type="password" autoComplete="off" value={key} onChange={event=>setKey(event.target.value)} placeholder={settings.configured ? 'Replace key' : 'Enter key'} />
+      </label>
+      <button type="button" className="return-button" disabled={busy || !key.trim()} onClick={()=>update({apiKey:key})}>Save key</button>
+      <label className="ai-settings-toggle">
+        <input type="checkbox" checked={settings.enabled} disabled={busy || !settings.configured}
+          onChange={event=>update({enabled:event.target.checked})} /> Enable AI reading for new POs
+      </label>
+    </>}
+    {message && <p role="status">{message}</p>}
+  </details>;
 }

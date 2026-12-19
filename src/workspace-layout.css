@@ -1,0 +1,238 @@
+/* Workspace navigation and page headings */
+.desktop-workspace .sidebar {
+  position:sticky; top:0; height:100dvh; align-self:flex-start; overflow-y:auto;
+  scrollbar-width:thin;
+}
+.desktop-workspace .sidebar-bottom {padding-top:18px}
+.workspace-header {
+  position:static; display:flex; align-items:center;
+  justify-content:space-between; gap:18px; padding:16px 38px;
+  background:var(--bx-bg); border-bottom:1px solid var(--bx-border);
+}
+.workspace-header .page-heading {margin:0; min-width:0}
+.workspace-header .page-heading h1 {margin:2px 0 0}
+.workspace-header .page-heading p {margin:4px 0 0}
+.header-controls {display:flex; align-items:center; gap:12px; flex:none}
+.desktop-workspace .page {padding-top:22px}
+.desktop-workspace :is(#purchase-order-queue,#desktop-order-details) {scroll-margin-top:16px}
+.page-order-actions {display:flex;justify-content:flex-end;margin:0 0 12px}
+.header-controls .theme-switch {
+  padding:4px 6px; gap:5px; border-radius:6px; font-size:11px; min-height:0;
+}
+.header-controls .theme-switch-track {width:24px;height:14px}
+.header-controls .theme-switch-track span {width:10px;height:10px;top:2px;left:2px}
+.header-controls .theme-switch[aria-checked=true] .theme-switch-track span {transform:translateX(10px)}
+.order-source-menu > .primary-button,
+[data-theme=dark] .order-source-menu > .primary-button {
+  background:#456b50; border:1px solid #527a5c; color:#fff; box-shadow:none;
+}
+.order-source-menu > .primary-button:hover,
+[data-theme=dark] .order-source-menu > .primary-button:hover {background:#385b42;color:#fff}
+[data-theme=dark] .order-source-menu > .primary-button {background:#304b38;border-color:#52725a;color:#e2eee3}
+
+/* Status filters remain visible alongside the order list. */
+.desktop-workspace .workspace-grid {grid-template-columns:minmax(420px,1.1fr) minmax(0,1.55fr)}
+.queue-layout {display:grid;grid-template-columns:112px minmax(0,1fr);flex:1;min-height:0;border-top:1px solid var(--bx-border)}
+.order-filter-rail {display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:9px 6px;border-right:1px solid var(--bx-border)}
+.order-filter-button {border:1px solid transparent;border-radius:6px;background:transparent;color:var(--bx-muted);
+  text-align:left;padding:8px 6px;font-size:12px;line-height:1.25;cursor:pointer}
+.order-filter-button:hover {background:var(--bx-subtle);color:var(--bx-fg)}
+.order-filter-button.selected {
+  background:#e2ede3;border-color:#8ba88e;color:#294b30;font-weight:700;
+  box-shadow:inset 3px 0 #62876a;
+}
+[data-theme=dark] .order-filter-button.selected {
+  background:#243347;border-color:#6889b3;color:#e4efff;box-shadow:inset 3px 0 #8aaddc;
+}
+.order-filter-button.review-tab {font-weight:700}
+.order-filter-button .tab-badge {margin-left:3px}
+.queue-results {min-width:0;display:flex;flex-direction:column}
+.queue-results .search {margin:9px 8px;padding:6px 8px;min-width:0}
+.queue-results .search input {min-width:0;width:100%}
+.queue-results .order-row {padding:10px 9px}
+.queue-results .row-bottom {flex-wrap:wrap;gap:3px 8px}
+.queue-results .order-row .product {overflow-wrap:anywhere}
+.queue-footer {text-align:right}
+button.stat-card {text-align:left;cursor:pointer;font:inherit;transition:filter .15s,box-shadow .15s}
+button.stat-card:hover {filter:brightness(.96)}
+button.stat-card[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--state-border)}
+button.stat-card:focus-visible,.order-filter-button:focus-visible {outline:2px solid var(--bx-focus);outline-offset:2px}
+.guided-review .field-label .required-mark {margin-right:3px}
+
+/* Monthly sales */
+.finance-report {overflow:visible}
+.month-picker {position:relative;display:inline-flex;flex-direction:column;align-items:flex-start;gap:5px;margin:18px 0}
+.month-picker-label {font-size:12px;font-weight:700;color:var(--bx-muted)}
+.month-picker-control {display:flex;align-items:stretch;border:1px solid var(--bx-border);border-radius:9px;overflow:hidden;background:var(--bx-input)}
+.month-picker-control button,.month-picker-year button,.month-picker-grid button {border:0;background:transparent;color:var(--bx-fg);cursor:pointer}
+.month-picker-control button {padding:9px 10px;font-size:17px}
+.month-picker-control .month-picker-trigger {display:flex;align-items:center;gap:9px;font-size:14px;font-weight:650;min-width:154px;border-inline:1px solid var(--bx-border)}
+.month-picker-trigger span:last-child {margin-left:auto;color:var(--bx-muted)}
+.month-picker-control button:hover,.month-picker-year button:hover,.month-picker-grid button:hover {background:var(--bx-subtle)}
+.month-picker-popover {position:absolute;top:100%;left:0;z-index:4;width:250px;margin-top:6px;padding:10px;
+  background:var(--bx-panel);color:var(--bx-fg);border:1px solid var(--bx-border);border-radius:11px;
+  box-shadow:0 10px 26px #0003;animation:month-appear .16s ease-out}
+.month-picker-year {display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+.month-picker-year button {font-size:19px;border-radius:5px;padding:2px 9px}
+.month-picker-grid {display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.month-picker-grid button {padding:8px;border-radius:6px;font-size:13px}
+.month-picker-grid button[aria-pressed=true] {background:#456b50;color:#fff}
+@keyframes month-appear {from {opacity:0;transform:translateY(-4px)} to {opacity:1;transform:translateY(0)}}
+.finance-report .sales-export-actions {display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
+  border-top:1px solid var(--bx-border);padding-top:12px;margin:14px 0 0}
+.finance-report .finance-table :is(th,td):last-child {text-align:right}
+.hold-confirm {display:inline-flex;align-items:center;gap:5px;position:relative;overflow:hidden;isolation:isolate;touch-action:none;user-select:none}
+.hold-confirm:before {
+  content:"";position:absolute;inset:0;z-index:-1;background:rgba(207,65,58,.17);
+  transform:scaleX(0);transform-origin:left center;transition:transform .35s ease-out;animation:none;
+}
+.hold-confirm.is-holding:before {animation:none;transform:scaleX(1);transition:transform 3s linear}
+[data-theme=dark] .hold-confirm:before {background:rgba(239,100,92,.25)}
+@media (max-width:1200px) {
+  .workspace-header {padding:14px 24px}
+  .desktop-workspace .workspace-grid {grid-template-columns:minmax(0,1fr)}
+  .desktop-workspace .queue-panel {min-height:0}
+}
+@media (max-width:760px) {
+  .mobile-monitor .stat-card {min-width:0}
+}
+@media (prefers-reduced-motion:reduce) {
+  .month-picker-popover {animation:none}
+  button.stat-card {transition:none}
+  .hold-confirm:before {transition:none}
+  .hold-confirm.is-holding:before {transition:none;background:rgba(207,65,58,.24)}
+}
+
+/* Compact navigation and heading controls */
+.desktop-workspace .sidebar {width:210px;padding-inline:12px}
+.desktop-workspace .brand {padding-inline:8px}
+.desktop-workspace .user-card {gap:7px;padding-inline:4px;flex-wrap:wrap}
+.desktop-workspace .user-card .more {margin-left:auto}
+.workspace-header {align-items:flex-end}
+.header-controls {align-self:flex-end}
+
+/* The reporting month is a single, compact control. */
+.month-picker {gap:6px;margin:18px 0 20px}
+.month-picker-control {border:0;background:transparent;overflow:visible}
+.month-picker-control .month-picker-trigger {
+  min-width:190px;padding:9px 12px;border:1px solid var(--bx-border);
+  border-radius:9px;background:var(--bx-input);font-size:14px;
+  transition:border-color .18s,box-shadow .18s;
+}
+.month-picker-control .month-picker-trigger:hover,.month-picker-trigger[aria-expanded=true] {
+  border-color:var(--bx-focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--bx-focus) 16%,transparent);
+}
+.month-picker-popover {width:268px;padding:14px;border-radius:12px}
+.month-picker-year {margin-bottom:10px}
+.month-picker-year button {padding:4px 11px}
+.month-picker-grid {gap:5px}
+.month-picker-grid button {padding:10px 6px}
+
+/* Payment editors expand in their own row. */
+.payment-entry {border-top:1px solid var(--bx-border)}
+.payment-entry-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0}
+.payment-entry-heading small,.sales-detail-table td small {display:block;color:var(--bx-muted);margin-top:3px}
+.payment-editor {display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .25s ease,opacity .2s ease}
+.payment-editor.is-open {grid-template-rows:1fr;opacity:1}
+.payment-editor-inner {overflow:hidden;min-height:0}
+.payment-editor .finance-form {margin:0;padding:0 0 16px}
+.payment-editor .workspace-actions {grid-column:1/-1;justify-content:flex-end}
+.sales-detail-table .sales-client-heading th {text-align:left;background:var(--bx-subtle);font-size:15px}
+.sales-detail-table .sales-client-total th {border-top:1px solid var(--bx-border);font-weight:700}
+.sales-detail-table .sales-client-total th:first-child,.sales-detail-table tfoot th:first-child {text-align:right}
+.sales-detail-table td {overflow-wrap:anywhere}
+.sales-detail-table tfoot th {font-size:15px}
+.invoice-dialog label {display:flex;flex-direction:column;gap:5px;margin:10px 0}
+.invoice-dialog :is(input,select) {padding:9px;border:1px solid var(--bx-border);border-radius:6px;background:var(--bx-input);color:var(--bx-fg)}
+.other-order-actions .hold-confirm,.modal-actions .delete-order-button {
+  display:inline-flex;align-items:center;gap:5px;padding:9px 12px;border:1px solid #bd655c;
+  border-radius:6px;background-color:transparent;font-size:12px;font-weight:650;
+}
+.other-order-actions .hold-confirm:hover,.modal-actions .delete-order-button:hover {background-color:rgba(207,65,58,.08)}
+@media (max-width:1200px) {
+  .desktop-workspace .sidebar {width:180px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .payment-editor,.month-picker-trigger {transition:none}
+}
+
+.finance-report .sales-detail-table .sales-client-heading > th {text-align:left}
+.finance-report .sales-detail-table tfoot tr:first-child > th {border-top:16px solid transparent;padding-top:12px}
+.desktop-workspace .user-card {display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:8px;padding:12px 4px 0}
+.signout-button {grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;gap:7px;
+  border:1px solid #526459;background:transparent;color:#d2dfd5;border-radius:6px;padding:6px 10px;font-size:12px}
+.signout-button:hover {background:#34463b;color:#fff}
+[data-theme=dark] .signout-button {border-color:#41494c;color:#d5dbdf}
+[data-theme=dark] .signout-button:hover {background:#252b2f;color:#fff}
+.intake-page {max-width:820px;padding:22px;display:grid;gap:14px}
+.intake-page > .return-button {justify-self:start}
+.intake-page h2,.intake-page .modal-note {margin:0}
+.intake-page .upload-card {padding:18px}
+
+.print-actions,.print-preview-actions,.print-preview-pages,.print-preview-heading {display:flex;align-items:center;gap:8px}
+.print-actions {flex-wrap:wrap;justify-content:flex-end}
+.job-print-preview {width:min(1000px,92vw);max-width:92vw;max-height:92vh;overflow:auto;padding:20px;
+  background:var(--bx-panel);color:var(--bx-fg);border:1px solid var(--bx-border);border-radius:12px}
+.job-print-preview::backdrop {background:#0008}
+.print-preview-heading {justify-content:space-between;margin-bottom:14px}
+.print-preview-heading h2,.print-preview-heading p {margin:0}
+.print-preview-heading p {margin-top:4px;color:var(--bx-muted);font-size:13px}
+.print-preview-paper {background:#fafafa;border:1px solid #cfcfcf;box-shadow:0 2px 10px #0002}
+.print-preview-actions {justify-content:flex-end;margin-top:14px}
+.print-preview-pages {margin-right:auto;font-size:13px}
+.payment-schedule-preview {grid-column:1/-1;border:1px solid var(--bx-border);border-radius:8px;padding:12px;background:var(--bx-subtle)}
+.payment-schedule-preview ul {list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.payment-schedule-preview li {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.payment-schedule-preview small {display:block;color:var(--bx-muted);font-size:12px}
+.percent-field {display:flex;align-items:center;gap:6px;border:1px solid var(--bx-border);border-radius:6px;background:var(--bx-input);padding:2px 6px}
+.finance-form .percent-field input {width:100%;border:0;padding:6px 3px;background:transparent;appearance:textfield}
+.percent-field input::-webkit-inner-spin-button,.percent-field input::-webkit-outer-spin-button {appearance:none;margin:0}
+.percent-field small {font-size:14px;color:var(--bx-muted)}
+.percent-steps {display:flex;gap:3px}
+.percent-steps button {width:25px;height:25px;border:1px solid var(--bx-border);border-radius:4px;background:var(--bx-subtle);color:var(--bx-fg);cursor:pointer}
+.shared-payment-note {color:var(--bx-muted);font-size:13px;line-height:1.5}
+.payment-group-members {padding:0 0 12px;color:var(--bx-fg)}
+.payment-group-members summary {cursor:pointer;font-size:13px;font-weight:650;color:var(--bx-muted)}
+.payment-group-member {margin:8px 0 0 12px;padding-left:12px;border-left:2px solid var(--bx-border)}
+.finance-report .sales-detail-table tfoot tr:first-child > th {border-top:2px solid var(--bx-muted);padding-top:14px}
+.line-item-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}
+.line-item-heading h3 {margin:0}
+.remove-line-button {border:1px solid #bd655c;background:transparent;color:#a6382d;border-radius:5px;padding:5px 9px;cursor:pointer;font-size:12px}
+[data-theme=dark] .remove-line-button {color:#ffb5aa;border-color:#aa5e59}
+.work-deadline small {display:block;color:var(--bx-muted);margin-top:4px;font-size:12px}
+
+.payment-editor .finance-form {max-width:740px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.payment-editor .payment-schedule-preview {grid-column:1/-1}
+.finance-form .percent-field {width:fit-content;gap:4px}
+.finance-form .percent-field input {width:5ch;min-width:5ch;flex:none;padding:6px 2px}
+.percent-field small {margin:0 3px 0 0}
+.payment-status {font-weight:650}
+.payment-entry-heading .payment-status-good {color:var(--bx-ok-fg)}
+.payment-entry-heading .payment-status-attention {color:var(--bx-danger-fg,#a33d31)}
+.payment-entry-heading .payment-status-pending {color:var(--bx-muted)}
+[data-theme=dark] .payment-entry-heading .payment-status-attention {color:#ff9f93}
+.approve-button:disabled {background:#a5aca9!important;color:#f3f4f3!important;box-shadow:none;cursor:not-allowed}
+.guided-review .approve-button:not(:disabled) {background:#287246;color:#fff}
+.stat-total {--state-bg:#eaf0f8;--state-border:#7895b8;--state-fg:#29486e;--state-muted:#385675}
+[data-theme=dark] .stat-total {--state-bg:#202c3b;--state-border:#6e89a8;--state-fg:#d5e6ff;--state-muted:#b7cbe2}
+.sales-detail-table .sales-grand-totals th {text-align:left;border-top:2px solid var(--bx-muted);padding-top:16px}
+.sales-grand-totals th span {display:inline-block;min-width:130px;margin-right:12px}
+@media print {
+  .sales-print-report .sales-grand-totals {display:table-row-group;break-inside:avoid}
+  .sales-print-report .sales-grand-totals th {text-align:left;border-top:1.5pt solid #444;padding-top:12pt}
+}
+
+.period-mode {display:flex;gap:4px;padding:3px;margin-bottom:12px;background:var(--bx-subtle);border-radius:8px}
+.period-mode button {flex:1;border:0;border-radius:6px;background:transparent;color:var(--bx-muted);font-size:12px;font-weight:650;padding:7px 4px;cursor:pointer}
+.period-mode button[aria-pressed=true] {background:var(--bx-input);color:var(--bx-fg);box-shadow:0 1px 3px #0002}
+.period-calendar {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;margin:8px 0 12px}
+.period-calendar small {font-size:10px;color:var(--bx-muted);padding:3px 0}
+.period-calendar button {height:29px;border:0;border-radius:5px;background:transparent;color:var(--bx-fg);cursor:pointer;font-size:12px}
+.period-calendar button:hover,.period-calendar button.in-range {background:var(--bx-subtle)}
+.period-calendar button[aria-pressed=true] {background:#456b50;color:white}
+.period-inputs {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.period-inputs label {font-size:11px;font-weight:650;color:var(--bx-muted);display:grid;gap:4px;min-width:0}
+.period-inputs input {width:100%;min-width:0;padding:5px 3px;border:1px solid var(--bx-border);border-radius:5px;background:var(--bx-input);color:var(--bx-fg);font-size:11px}
+.period-apply {width:100%;margin-top:10px}
+.finance-report .sales-detail-table .sales-grand-totals th,.sales-print-report .sales-grand-totals th {text-align:left}
+.client-attribution-form {border-top:1px solid var(--bx-border);margin-top:18px;padding-top:16px}

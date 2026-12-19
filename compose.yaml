@@ -1,0 +1,37 @@
+services:
+  boxline:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      BOXLINE_SETUP_TOKEN: ${BOXLINE_SETUP_TOKEN:?Set a long random token in .env}
+      BOXLINE_COOKIE_SECURE: ${BOXLINE_COOKIE_SECURE:-1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      BOXLINE_AI_ENABLED: ${BOXLINE_AI_ENABLED:-0}
+    ports:
+      - "127.0.0.1:4173:4173"
+    volumes:
+      - boxline_data:/var/lib/boxline
+    security_opt:
+      - no-new-privileges:true
+  proxy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      BOXLINE_DOMAIN: ${BOXLINE_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy_data:/data
+      - proxy_config:/config
+    depends_on:
+      boxline:
+        condition: service_healthy
+volumes:
+  boxline_data:
+  proxy_data:
+  proxy_config:

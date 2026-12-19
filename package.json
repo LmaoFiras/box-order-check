@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
+    "test:tutorial": "node scripts/verify-tutorial.mjs",
+    "test:intake": "node scripts/verify-tutorial.mjs --intake",
     "start": "node --env-file=.env server/index.mjs",
     "predev": "node scripts/copy-ocr-assets.mjs",
     "prebuild": "node scripts/copy-ocr-assets.mjs"

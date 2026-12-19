@@ -44,8 +44,19 @@ test('print uses a fixed grid and escapes values', () => {
   const order = card();
   order.lineItems[0].job.description = '<unsafe>';
   const html = printSheetHtml(order);
-  assert.ok(html.includes('viewBox="0 0 1600 1466"'));
+  assert.ok(html.includes('viewBox="0 0 1600 1430"'));
   assert.ok(html.includes('&lt;unsafe&gt;'));
   assert.ok(html.includes('SCORING SIZE'));
   assert.ok(html.includes('Paper Comb'));
+});
+
+test('print keeps the sheet options and writing lines separate from text', () => {
+  const order = card();
+  Object.assign(order.lineItems[0].job, { joint:'Both', paperColor:'Both', printing:'Printed Cartons', score1:'230' });
+  const html = printSheetHtml(order);
+  assert.match(html, /PURE PACK BOXES IND LLC/);
+  assert.match(html, /Sharjah, UAE/);
+  assert.equal((html.match(/>✓<\/text>/g) || []).length, 4);
+  assert.match(html, /y1="1165" x2="665" y2="1165"/);
+  assert.doesNotMatch(html, /Starting Time|Ending Time|Current Price/i);
 });

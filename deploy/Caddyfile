@@ -1,0 +1,9 @@
+{$BOXLINE_DOMAIN:localhost} {
+  encode zstd gzip
+  header {
+    Strict-Transport-Security "max-age=2592000"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "same-origin"
+  }
+  reverse_proxy boxline:4173
+}

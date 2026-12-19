@@ -1,48 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { generateJob, splitJobCards, rebuildImportedCard, enforceDimensionRule, dimensionConflict, hasOrderDimensionConflict } from './generateJob.mjs';
+import { generateJob, splitJobCards, dimensionConflict, hasOrderDimensionConflict, hasRequiredProductionFields, reviewJobChecks, visibleExtractionIssues } from './generateJob.mjs';
 import { printSheetHtml } from './printLayout.mjs';
+import JobPrintPreview from './JobPrintPreview.jsx';
 import { readDocumentWithAi } from './aiClient.mjs';
-import AiReading from './AiReading.jsx';
+import { aiRequest } from './aiClient.mjs';
+import IntakeFeedback, { intakeErrorKind } from './IntakeFeedback.jsx';
+import { readLocalDocument, resetLocalDocumentReader } from './localDocumentReader.mjs';
+import { readSpreadsheet } from './spreadsheetReader.mjs';
+import { readSpreadsheetPo } from './spreadsheet.mjs';
+import { reconcilePoReads, aiReadFailed } from './poReconcile.mjs';
+import { hasReadableProducts, checkIntakeFile, intakeProblem } from './intakeGuard.mjs';
+import WorkQueue from './WorkQueue.jsx';
+import { workItems } from './workQueue.mjs';
 import { teamApi } from './teamClient.js';
-import { extractPoFromPdfPages } from './extractPo.mjs';
 import GeneratedJobReview from './GeneratedJobReview.jsx';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { createWorker } from 'tesseract.js';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-const startingOrders = [
-  {
-    id: 'PO-4821', customer: 'Northstar Foods', product: 'Frozen meal carton',
-    due: '18 Dec 2026', status: 'Needs review', risk: 'high', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '240 × 180 × 55 mm', board: 'E-flute, 3-ply', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
-    job: { size: '240 × 180 × 55 mm', board: 'E-flute, 5-ply', quantity: '12,000 pcs', delivery: '18 Dec 2026' },
-    issues: ['Board specification differs: PO says 3-ply; job card says 5-ply.']
-  },
-  {
-    id: 'PO-4819', customer: 'Al Noor Pharmacy', product: 'Medicine shipper box',
-    due: '19 Dec 2026', status: 'Needs review', risk: 'medium', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
-    job: { size: '320 × 220 × 160 mm', board: 'B-flute, 5-ply', quantity: '4,000 pcs', delivery: '19 Dec 2026' },
-    issues: ['Delivery date on the scanned PO is low confidence. Confirm against the original.']
-  },
-  {
-    id: 'PO-4817', customer: 'Cedar Home', product: 'Retail shipping carton',
-    due: '21 Dec 2026', status: 'Approved', risk: 'low', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
-    job: { size: '400 × 300 × 250 mm', board: 'BC-flute, 5-ply', quantity: '2,500 pcs', delivery: '21 Dec 2026' },
-    issues: []
-  },
-  {
-    id: 'PO-4812', customer: 'Gulf Garden', product: 'Produce tray',
-    due: '23 Dec 2026', status: 'In production', risk: 'low', companyContact: '', companyTrn: '', supplierTrn: '', paymentDays: '',
-    po: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
-    job: { size: '360 × 260 × 120 mm', board: 'B-flute, 3-ply', quantity: '8,000 pcs', delivery: '23 Dec 2026' },
-    issues: []
-  }
-];
+import WorkspaceTutorial from './WorkspaceTutorial.jsx';
+import ClientsPage from './ClientsPage.jsx';
+import StaffPerformance from './StaffPerformance.jsx';
+import OrderSourceMenu from './OrderSourceMenu.jsx';
+import HoldToConfirm from './HoldToConfirm.jsx';
+import OrderActionDialog from './OrderActionDialog.jsx';
+import GlobalSearch from './GlobalSearch.jsx';
+import FinanceReports from './FinanceReports.jsx';
+import { paymentWorkDetails } from './paymentGroups.mjs';
+import { statusTone } from './statusTone.mjs';
+import { matchesOrderFilter, orderFilters, workspaceOrderProgress } from './orderFilters.mjs';
+import { ThemeToggle, TeamProgress, roleLabel, useTheme, useMobileMonitor } from './WorkspaceControls.jsx';
 
 const itemFields = [
   ['itemCode', 'Item code'],
@@ -54,8 +38,6 @@ const itemFields = [
   ['amount', 'Line amount']
 ];
 const productFields = itemFields.filter(([key]) => key !== 'itemCode');
-const jobFields = productFields.filter(([key]) => !['rate', 'amount'].includes(key));
-const comparedFields = jobFields;
 const jobHeaderFields = [
   ['customerName', 'Customer on job card'], ['jobNo', 'Job number'], ['lpoNumber', 'LPO number on job card'],
   ['lpoDate', 'LPO date'], ['jobDate', 'Job card date'],
@@ -67,20 +49,11 @@ const jobProductionFields = [
   ['score1', 'Scoring size 1 (mm)'], ['score2', 'Scoring size 2 (mm)'], ['score3', 'Scoring size 3 (mm)'],
   ['paperColor', 'Paper color'], ['flute', 'Flute'], ['ply', 'Ply'], ['paperCombination', 'Paper combination'],
   ['joint', 'Joint'], ['printing', 'Printing'], ['colorCount', 'Number of colours'], ['deliveryMode', 'Delivery mode'],
-  ['finishedQuantity', 'Finished quantity'], ['startingTime', 'Starting time'], ['endingTime', 'Ending time'], ['currentPrice', 'Current price']
+  ['finishedQuantity', 'Finished quantity']
 ];
-const jobProductFields = jobFields.filter(([key]) => !['size'].includes(key));
-const blankJobDetails = () => Object.fromEntries(jobHeaderFields.map(([key]) => [key, '']));
-const blankJobSpecs = () => Object.fromEntries(jobProductionFields.map(([key]) => [key, '']));
 const normalizeValue = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
 const numericValue = value => Number(String(value || '').replace(/[^\d.-]/g, '')) || 0;
 const newLineId = () => globalThis.crypto?.randomUUID?.() || `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const OCR_LANGUAGE_PATH = '/tessdata';
-
-function emptyLineItem() {
-  const blank = Object.fromEntries(itemFields.map(([key]) => [key, '']));
-  return { lineId: newLineId(), po: { ...blank }, job: { ...blank, ...blankJobSpecs() }, additionalDescriptionEnabled: false, additionalDescriptionBy: 'customer', additionalDescription: '' };
-}
 
 function orderLineItems(order) {
   if (order.lineItems?.length) return order.lineItems;
@@ -356,261 +329,199 @@ function suggestFieldsFromText(text) {
   return { fields: { size: dimensions, board, quantity, delivery }, customer, buyerCompany, supplier, companyContact, companyTrn, supplierTrn, paymentDays, deliveryAddress, salesperson, totalValue, tax, netTotal, product, lineItems };
 }
 
-async function readSpreadsheet(file) {
-  const extension = file.name.split('.').pop()?.toLowerCase();
-  if (extension === 'csv') {
-    const text = await file.text();
-    const rows = text.split(/\r?\n/).map(line => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(cell => cell.replace(/^"|"$/g, '').replace(/""/g, '"')));
-    return rows.map(row => row.join(' | ')).join('\n');
-  }
-  if (extension !== 'xlsx' && extension !== 'xlsm') throw new Error('For Excel job cards, upload an .xlsx file or save the sheet as CSV.');
-  const buffer = await file.arrayBuffer();
-  const view = new DataView(buffer);
-  let end = -1;
-  for (let offset = Math.max(0, buffer.byteLength - 65557); offset <= buffer.byteLength - 22; offset++) {
-    if (view.getUint32(offset, true) === 0x06054b50) end = offset;
-  }
-  if (end < 0) throw new Error('This Excel workbook could not be opened. Save it as .xlsx and try again.');
-  const entryCount = view.getUint16(end + 10, true);
-  let directoryOffset = view.getUint32(end + 16, true);
-  const entries = new Map();
-  for (let index = 0; index < entryCount; index++) {
-    if (view.getUint32(directoryOffset, true) !== 0x02014b50) break;
-    const method = view.getUint16(directoryOffset + 10, true);
-    const compressedSize = view.getUint32(directoryOffset + 20, true);
-    const nameLength = view.getUint16(directoryOffset + 28, true);
-    const extraLength = view.getUint16(directoryOffset + 30, true);
-    const commentLength = view.getUint16(directoryOffset + 32, true);
-    const localOffset = view.getUint32(directoryOffset + 42, true);
-    const name = new TextDecoder().decode(new Uint8Array(buffer, directoryOffset + 46, nameLength));
-    entries.set(name, { method, compressedSize, localOffset });
-    directoryOffset += 46 + nameLength + extraLength + commentLength;
-  }
-  async function readEntry(name) {
-    const entry = entries.get(name);
-    if (!entry) return '';
-    const localNameLength = view.getUint16(entry.localOffset + 26, true);
-    const localExtraLength = view.getUint16(entry.localOffset + 28, true);
-    const start = entry.localOffset + 30 + localNameLength + localExtraLength;
-    const bytes = new Uint8Array(buffer, start, entry.compressedSize);
-    if (entry.method === 0) return new TextDecoder().decode(bytes);
-    if (entry.method !== 8 || !globalThis.DecompressionStream) throw new Error('This workbook compression format is not supported. Save it as a standard .xlsx workbook.');
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    return new TextDecoder().decode(await new Response(stream).arrayBuffer());
-  }
-  const sharedXml = await readEntry('xl/sharedStrings.xml');
-  const shared = sharedXml ? Array.from(new DOMParser().parseFromString(sharedXml, 'application/xml').getElementsByTagName('si'), si => Array.from(si.getElementsByTagName('t'), node => node.textContent || '').join('')) : [];
-  const sheetName = [...entries.keys()].find(name => /^xl\/worksheets\/sheet\d+\.xml$/.test(name));
-  if (!sheetName) throw new Error('No worksheet was found in this workbook.');
-  const sheet = new DOMParser().parseFromString(await readEntry(sheetName), 'application/xml');
-  const rows = new Map();
-  for (const cell of sheet.getElementsByTagName('c')) {
-    const ref = cell.getAttribute('r') || '';
-    const letters = ref.match(/^[A-Z]+/i)?.[0] || '';
-    const rowNumber = Number(ref.match(/\d+/)?.[0] || 1);
-    let column = 0;
-    for (const letter of letters) column = column * 26 + letter.toUpperCase().charCodeAt(0) - 64;
-    column--;
-    const type = cell.getAttribute('t');
-    const raw = cell.getElementsByTagName('v')[0]?.textContent || '';
-    const value = type === 's' ? shared[Number(raw)] || '' : type === 'inlineStr' ? Array.from(cell.getElementsByTagName('t'), node => node.textContent || '').join('') : raw;
-    if (!rows.has(rowNumber)) rows.set(rowNumber, []);
-    rows.get(rowNumber)[column] = value;
-  }
-  return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, row]) => row.map(value => String(value ?? '').trim()).join(' | ')).join('\n');
-}
-
-function parseJobOrderText(text) {
-  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const isLabel = value => /^(?:customer(?:\s+name)?|job\s*(?:no|number)|lpo\s*(?:no|number|date)|purchase\s+order\s*(?:no|number)|job\s+date|date|location|delivery\s+date|description|quantity|qty|length|width|height|od\s*size|box\s*size|sheet\s*size|scoring\s*size|brown|white|flute|ply|paper\s*comb(?:ination)?|join|joint|printing|no\.?\s*of\s*colours?|number\s+of\s+colours?|delivery\s+mode|finished\s+qty|starting\s+time|ending\s+time|current\s+price)\s*:?[\s]*$/i.test(value.trim());
-  const findValue = labels => {
-    const labelPattern = new RegExp(`^(?:${labels.join('|')})$`, 'i');
-    const inlinePattern = new RegExp(`^((?:${labels.join('|')}))\\s*[:=-]\\s*(.+)$`, 'i');
-    for (let index = 0; index < lines.length; index++) {
-      const cells = lines[index].split('|').map(part => part.trim());
-      for (let cellIndex = 0; cellIndex < cells.length; cellIndex++) {
-        const cell = cells[cellIndex];
-        const inline = cell.match(inlinePattern)?.[2]?.trim();
-        if (inline && !isLabel(inline)) return inline;
-        if (!labelPattern.test(cell.replace(/\s*[:=-]\s*$/, '').trim())) continue;
-        const nextCell = cells.slice(cellIndex + 1).find(value => value && !isLabel(value));
-        if (nextCell) return nextCell;
-        const nextRow = lines[index + 1]?.split('|').map(part => part.trim()) || [];
-        const nextRowValue = nextRow[cellIndex];
-        if (nextRowValue && !isLabel(nextRowValue)) return nextRowValue;
-      }
-    }
-    return '';
-  };
-  const header = {
-    customerName: findValue(['customer\\s+name', 'customer']),
-    jobNo: findValue(['job\\s*(?:no|number)']),
-    lpoNumber: findValue(['lpo\\s*(?:no|number)', 'purchase\\s+order\\s*(?:no|number)']),
-    lpoDate: findValue(['lpo\\s+date']),
-    jobDate: findValue(['job\\s+date', '(?<!lpo\\s)date']),
-    location: findValue(['location']),
-    deliveryDate: findValue(['delivery\\s+date'])
-  };
-  const line = {
-    description: findValue(['description']),
-    quantity: findValue(['quantity', 'qty']),
-    boxLength: findValue(['length']), boxWidth: findValue(['width']), boxHeight: findValue(['height']),
-    sheetWidth: '', sheetLength: '', score1: '', score2: '', score3: '',
-    paperColor: findValue(['paper\\s+color', 'brown\\s*\\/\\s*white']),
-    flute: findValue(['flute']), ply: findValue(['ply']), paperCombination: findValue(['paper\\s+comb(?:ination)?']),
-    joint: findValue(['join', 'joint']), printing: findValue(['printing']), colorCount: findValue(['no\\.?\\s+of\\s+colours?', 'number\\s+of\\s+colours?']),
-    deliveryMode: findValue(['delivery\\s+mode']), finishedQuantity: findValue(['finished\\s+qty']),
-    startingTime: findValue(['starting\\s+time']), endingTime: findValue(['ending\\s+time']), currentPrice: findValue(['current\\s+price'])
-  };
-  const od = findValue(['od\\s+size', 'box\\s+size']);
-  if (od) {
-    line.size = od;
-    const numbers = od.match(/\d+(?:\.\d+)?/g) || [];
-    [line.boxLength, line.boxWidth, line.boxHeight] = numbers;
-  }
-  const scoring = lines.find(lineText => /scoring\s+size/i.test(lineText));
-  const scoringIndex = scoring ? lines.indexOf(scoring) : -1;
-  if (scoringIndex >= 0 && lines[scoringIndex + 1]) {
-    const numbers = lines[scoringIndex + 1].match(/\d+(?:\.\d+)?/g) || [];
-    [line.score1, line.score2, line.score3] = numbers;
-  }
-  const colorHeaderIndex = lines.findIndex(lineText => /\bbrown\b/i.test(lineText) && /\bwhite\b/i.test(lineText));
-  if (colorHeaderIndex >= 0 && lines[colorHeaderIndex + 1]) {
-    const headers = lines[colorHeaderIndex].split('|').map(value => value.trim().toLowerCase());
-    const values = lines[colorHeaderIndex + 1].split('|').map(value => value.trim());
-    const brownIndex = headers.findIndex(value => value === 'brown');
-    const whiteIndex = headers.findIndex(value => value === 'white');
-    const brownSelected = brownIndex >= 0 && /(?:✓|✔|☑|\byes\b|\btrue\b|^x$)/i.test(values[brownIndex] || '');
-    const whiteSelected = whiteIndex >= 0 && /(?:✓|✔|☑|\byes\b|\btrue\b|^x$)/i.test(values[whiteIndex] || '');
-    if (brownSelected && whiteSelected) line.paperColor = 'Brown / White';
-    else if (brownSelected) line.paperColor = 'Brown';
-    else if (whiteSelected) line.paperColor = 'White';
-  }
-  const pinLine = lines.findIndex(lineText => /\bpin\b/i.test(lineText));
-  if (pinLine >= 0) {
-    const pinCells = lines[pinLine].split('|').map(value => value.trim());
-    const pinIndex = pinCells.findIndex(value => /^pin$/i.test(value));
-    const pinMarked = pinIndex >= 0 && /(?:✓|✔|☑|\byes\b|\btrue\b|^x$)/i.test(pinCells[pinIndex + 1] || '');
-    if (pinMarked) line.joint = 'Pin';
-  }
-  const sheet = findValue(['sheet\\s+size']);
-  if (sheet) {
-    const numbers = sheet.match(/\d+(?:\.\d+)?/g) || [];
-    [line.sheetWidth, line.sheetLength] = numbers;
-  }
-  const boardParts = [line.paperCombination, line.flute && `${line.flute} flute`, line.ply && `${line.ply} ply`].filter(Boolean);
-  if (boardParts.length) line.board = boardParts.join(', ');
-  const dimensions = [line.boxLength, line.boxWidth, line.boxHeight].filter(Boolean);
-  if (!line.size && dimensions.length === 3) line.size = dimensions.join(' × ') + ' mm';
-  return { header, line };
-}
-
-async function readDocument(file, onProgress) {
+async function readDocument(file, onProgress, signal) {
   const extension = file.name.split('.').pop()?.toLowerCase();
   if (['xlsx', 'xlsm', 'csv'].includes(extension)) {
-    const text = await readSpreadsheet(file);
-    return { text, method: 'Spreadsheet', confidence: null, lineItems: parsePurchaseOrderItems(text.split(/\r?\n/)) };
+    const sheets = await readSpreadsheet(file);
+    const text = sheets.map(sheet => sheet.map(row => row.join(' | ')).join('\n')).join('\n');
+    const extractedPo = readSpreadsheetPo(sheets);
+    const fallback = parsePurchaseOrderItems(text.split(/\r?\n/));
+    const lineItems = extractedPo.lineItems.length >= fallback.length ? extractedPo.lineItems : fallback;
+    return { text, method: 'Spreadsheet', confidence: null, extractedPo: { ...extractedPo, lineItems }, lineItems };
   }
-  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-  if (!isPdf && !file.type.startsWith('image/')) throw new Error('Choose a PDF or image file.');
-  let pages = [];
-  let pdf;
-  if (isPdf) {
-    pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-      const page = await pdf.getPage(pageNumber);
-      const content = await page.getTextContent();
-      const lines = pdfLayoutLines(page, content.items);
-      pages.push({ page, items: content.items, lines, text: lines.join('\n') });
-    }
-    const searchableText = pages.map(item => item.text).join('\n').trim();
-    if (searchableText.length >= 40) {
-      const extractedPo = extractPoFromPdfPages(pages.map(p => p.items));
-      return { text: searchableText, method: 'PDF text', confidence: null, extractedPo,
-        lineItems: extractedPo?.lineItems?.length ? extractedPo.lineItems : parsePurchaseOrderItems(pages.flatMap(item => item.lines)) };
-    }
-  }
-  const worker = await createWorker('eng', 1, {
-    langPath: OCR_LANGUAGE_PATH,
-    workerPath: '/tesseract/worker.min.js',
-    corePath: '/tesseract/core',
-    workerBlobURL: false,
-    logger: message => onProgress?.(message.status, message.progress)
-  });
-  try {
-    const results = [];
-    if (isPdf) {
-      for (const { page } of pages) {
-        const viewport = page.getViewport({ scale: 1.45 });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
-        const recognition = await worker.recognize(canvas);
-        results.push({ text: recognition.data.text, confidence: recognition.data.confidence });
-      }
-    } else {
-      const recognition = await worker.recognize(file);
-      results.push({ text: recognition.data.text, confidence: recognition.data.confidence });
-    }
-    const text = results.map(result => result.text).join('\n');
-    return {
-      text,
-      method: isPdf ? 'Scanned PDF (OCR)' : 'Image scan (OCR)',
-      confidence: results.length ? Math.round(results.reduce((sum, result) => sum + result.confidence, 0) / results.length) : 0,
-      lineItems: parsePurchaseOrderItems(text.split(/\r?\n/))
-    };
-  } finally {
-    await worker.terminate();
-  }
+  return readLocalDocument(file,onProgress,{pdfLayoutLines,parsePurchaseOrderItems,signal});
 }
 
 function Icon({ children }) { return <span className="icon" aria-hidden="true">{children}</span>; }
 
 export default function App() {
+  const [theme, toggleTheme] = useTheme();
+  const mobileMonitor = useMobileMonitor();
   const [orders, setOrders] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [teamUser, setTeamUser] = useState(null);
   const [authStatus, setAuthStatus] = useState('checking');
   const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [serverInitialized, setServerInitialized] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [teamMembers, setTeamMembers] = useState([]);
+  const [teamClients, setTeamClients] = useState([]);
+  const [attributionClientId, setAttributionClientId] = useState('');
+  const [attributionUserId, setAttributionUserId] = useState('');
   const [isTeamAdminOpen, setIsTeamAdminOpen] = useState(false);
+  const [accountAction, setAccountAction] = useState(null);
+  const [isPasswordOpen, setIsPasswordOpen] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [teamAdminError, setTeamAdminError] = useState('');
   const [teamAdminBusy, setTeamAdminBusy] = useState(false);
-  const orderSnapshotRef = useRef(null);
-  const syncQueueRef = useRef(Promise.resolve());
-  const syncInProgressRef = useRef(false);
-  const ordersRef = useRef(orders);
-  ordersRef.current = orders;
+  const [progress, setProgress] = useState(null);
+  const [mutationBusy, setMutationBusy] = useState(false);
+  const [decision, setDecision] = useState(null);
+  const [decisionError, setDecisionError] = useState('');
+  const [orderAction, setOrderAction] = useState(null);
+  const [printPreviewId, setPrintPreviewId] = useState('');
+  const [orderActionError, setOrderActionError] = useState('');
+  const [page, setPage] = useState('orders');
+  const [clientFocus,setClientFocus] = useState('');
+  const [paymentFocus,setPaymentFocus] = useState('');
+  const [staffFocus,setStaffFocus] = useState('');
+  const [settingsRequest,setSettingsRequest] = useState(0);
+  const [workView, setWorkView] = useState({filter:'action',query:''});
+  const [workPayments,setWorkPayments] = useState({});
+  const showProgress = page === 'progress';
+  const showWork = page === 'work';
+  const writeInProgress = useRef(false);
+  const requestVersion = useRef(0);
+  const canEdit = ['admin', 'sales'].includes(teamUser?.role);
+  const isAdmin = teamUser?.role === 'admin';
+  const canModerate = ['admin', 'moderator'].includes(teamUser?.role);
+  const parseOrders = result => (result.orders || []).filter(item => item && typeof item.id === 'string');
   const [filter, setFilter] = useState('All orders');
   const [query, setQuery] = useState('');
-  const [isAddOpen, setIsAddOpen] = useState(false);
   const [intakeBusy, setIntakeBusy] = useState(false);
-  const [useAi, setUseAi] = useState(false);
-  const [intakeError, setIntakeError] = useState('');
+  const [undoNotice, setUndoNotice] = useState(null);
+  const [intakeExternal, setIntakeExternal] = useState(false);
+  const [intakeStage, setIntakeStage] = useState('idle');
+  const [intakeFailure, setIntakeFailure] = useState('');
+  const [ocrPercent, setOcrPercent] = useState(null);
+  const [intakeSummary, setIntakeSummary] = useState(null);
+  const [batchId, setBatchId] = useState('');
+  const [reportScope, setReportScope] = useState(null);
+  const intakeRun = useRef(null);
+  const purchaseOrderInput = useRef(null);
   const [reviewGenerated, setReviewGenerated] = useState(false);
-  const [sourceFiles, setSourceFiles] = useState({ po: null, job: null });
-  const [lineArtworkFiles, setLineArtworkFiles] = useState({});
-  const [readStatus, setReadStatus] = useState({});
-  const [recognizedText, setRecognizedText] = useState({});
-  const [documentQuality, setDocumentQuality] = useState({});
-  const [lineItems, setLineItems] = useState(() => [emptyLineItem()]);
-  const [jobOrderDetails, setJobOrderDetails] = useState(blankJobDetails);
-  const [orderTotals, setOrderTotals] = useState({ totalValue: '', tax: '', netTotal: '' });
+  const [manualDraft, setManualDraft] = useState(null);
   const [storedDocumentUrls, setStoredDocumentUrls] = useState({});
+  useEffect(() => () => {
+    const running = intakeRun.current;
+    running?.controller.abort();
+    intakeRun.current = null;
+    if (running) writeInProgress.current = false;
+    void resetLocalDocumentReader();
+  }, [teamUser?.id]);
   async function openTeamWorkspace(user) {
-    const result = await teamApi.orders();
-    const loaded = (result.orders || []).map(rebuildImportedCard).map(enforceDimensionRule);
-    orderSnapshotRef.current = JSON.parse(JSON.stringify(loaded));
+    if (!['admin', 'moderator', 'sales'].includes(user?.role)) throw new Error('This account has an unsupported workspace role.');
+    const [result, summary] = await Promise.all([teamApi.orders(), teamApi.progress()]);
+    const loaded = parseOrders(result);
     setOrders(loaded);
-    setSelectedId(loaded[0]?.id || '');
+    setProgress(summary);
+    setSelectedId(loaded.find(order=>order.status!=='Deleted')?.id || '');
+    setFilter(user.role === 'moderator' ? 'Needs review' : 'All orders');
+    setPage('orders');
+    setBatchId('');
+    setIntakeSummary(null);
+    setSettingsRequest(0);setClientFocus('');setPaymentFocus('');setStaffFocus('');
+    setWorkView({filter:'action',query:''});
     setTeamUser(user);
     setWorkspaceReady(true);
     setAuthStatus('ready');
+  }
+
+  function applyOrder(incoming, showUndo = false) {
+    if (!incoming?.id) throw new Error('The server did not confirm this order.');
+    setOrders(current => current.some(order => order.id === incoming.id)
+      ? current.map(order => order.id === incoming.id ? incoming : order)
+      : [incoming, ...current]);
+    if (showUndo && incoming.undoWorkflow) setUndoNotice({id:incoming.id,label:incoming.undoWorkflow.label});
+    else if (!incoming.undoWorkflow) setUndoNotice(current => current?.id === incoming.id ? null : current);
+  }
+
+  async function undoOrderAction(id) {
+    const order = orders.find(item => item.id === id);
+    if (!order?.undoWorkflow || writeInProgress.current) return;
+    writeInProgress.current = true;
+    requestVersion.current += 1;
+    setMutationBusy(true);
+    try {
+      const result = await teamApi.undoWorkflow(id, order.revision);
+      applyOrder(result.order);
+      setUndoNotice(null);
+      setSelectedId(id);
+      setPage('orders');
+      setFilter(result.order.status === 'Deleted' ? 'Deleted' : 'All orders');
+      setQuery('');
+      setBatchId('');
+      setSyncError('');
+      await refreshProgress();
+    } catch (error) {
+      setUndoNotice(null);
+      setSyncError(error.message || 'The action could not be undone.');
+    } finally {
+      writeInProgress.current = false;
+      setMutationBusy(false);
+    }
+  }
+
+  async function refreshProgress() {
+    try { setProgress(await teamApi.progress()); } catch {}
+  }
+
+  async function saveReviewedOrder(order) {
+    if (!canEdit || writeInProgress.current) throw new Error('This order cannot be edited right now.');
+    writeInProgress.current = true;
+    requestVersion.current += 1;
+    setMutationBusy(true);
+    try {
+      const data = await teamApi.updateOrder(order);
+      applyOrder(data.order, true);
+      setSyncError('');
+      await refreshProgress();
+      return data.order;
+    } finally {
+      writeInProgress.current = false;
+      setMutationBusy(false);
+    }
+  }
+
+  function manageSelectedOrder(action) {
+    if (!isAdmin || !selected || writeInProgress.current) return;
+    setOrderActionError('');
+    setOrderAction({ action, id:selected.id, revision:selected.revision });
+  }
+
+  async function confirmOrderAction() {
+    if (!isAdmin || !orderAction || writeInProgress.current) return;
+    const { action, id, revision } = orderAction;
+    writeInProgress.current = true;
+    requestVersion.current += 1;
+    setMutationBusy(true);
+    setOrderActionError('');
+    try {
+      if (action === 'delete') {
+        await teamApi.deleteOrder(id, revision);
+        setOrders(current => current.filter(order => order.id !== id));
+        setUndoNotice(current => current?.id === id ? null : current);
+        setSelectedId(''); setFilter('All orders'); setBatchId(''); setReportScope(null); setQuery('');
+      } else if (action === 'restore') {
+        const result = await teamApi.restoreOrder(id,revision);
+        applyOrder(result.order, true); setFilter('All orders');
+      } else {
+        const result = await teamApi.holdOrder(id, revision, action === 'hold');
+        applyOrder(result.order, true);
+      }
+      setOrderAction(null);
+      setSyncError('');
+      await refreshProgress();
+    } catch (error) {
+      setOrderActionError(error.message || 'The order change was not saved.');
+    } finally {
+      writeInProgress.current = false;
+      setMutationBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -629,7 +540,7 @@ export default function App() {
         }
       } catch (error) {
         if (active) {
-          setAuthError(error.message || 'Cannot connect to the Boxline server.');
+          setAuthError(error.message || 'Cannot connect to the Pure Pack Boxes server.');
           setAuthStatus('unavailable');
         }
       }
@@ -639,69 +550,114 @@ export default function App() {
 
   useEffect(() => {
     if (!workspaceReady || !teamUser) return;
-    const next = JSON.parse(JSON.stringify(orders));
-    syncQueueRef.current = syncQueueRef.current.then(async () => {
-      syncInProgressRef.current = true;
-      try {
-        const previous = orderSnapshotRef.current || [];
-        const previousById = new Map(previous.map(order => [order.id, order]));
-        const nextById = new Map(next.map(order => [order.id, order]));
-        for (const order of next) {
-          const old = previousById.get(order.id);
-          if (!old) await teamApi.createOrder(order);
-          else if (JSON.stringify(old) !== JSON.stringify(order)) await teamApi.updateOrder(order);
-        }
-        for (const old of previous) {
-          if (!nextById.has(old.id)) await teamApi.deleteOrder(old.id);
-        }
-        orderSnapshotRef.current = next;
-        setSyncError('');
-      } finally {
-        syncInProgressRef.current = false;
-      }
-    }).catch(error => {
-      syncInProgressRef.current = false;
-      setSyncError(error.message || 'Could not sync changes to the office server.');
-    });
-  }, [orders, workspaceReady, teamUser]);
-
-  useEffect(() => {
-    if (!workspaceReady || !teamUser) return;
     let active = true;
     const refreshOrders = async () => {
-      if (syncInProgressRef.current) return;
+      if (writeInProgress.current) return;
+      const sequence = ++requestVersion.current;
       try {
-        const result = await teamApi.orders();
-        if (!active || syncInProgressRef.current) return;
-        const remote = (result.orders || []).map(rebuildImportedCard).map(enforceDimensionRule);
-        const baseline = orderSnapshotRef.current || [];
-        const local = ordersRef.current;
-        const localUnchanged = JSON.stringify(local) === JSON.stringify(baseline);
-        const remoteChanged = JSON.stringify(remote) !== JSON.stringify(baseline);
-        if (remoteChanged && localUnchanged) {
-          orderSnapshotRef.current = JSON.parse(JSON.stringify(remote));
-          setOrders(remote);
-          setSelectedId(current => remote.some(order => order.id === current) ? current : (remote[0]?.id || ''));
-          setSyncError('');
-        } else if (remoteChanged && !localUnchanged) {
-          setSyncError('Another employee has updated orders. Your unsaved changes were kept; refresh after saving your work.');
-        }
+        const [result, summary] = await Promise.all([teamApi.orders(), teamApi.progress()]);
+        if (!active || writeInProgress.current || sequence !== requestVersion.current) return;
+        const remote = parseOrders(result);
+        setOrders(remote);
+        setProgress(summary);
+        setSelectedId(current => remote.some(order => order.id === current) ? current : (remote.find(order=>order.status!=='Deleted')?.id || ''));
+        setSyncError('');
       } catch (error) {
-        if (active) setSyncError(error.message || 'Could not refresh orders from the office server.');
+        if (!active || sequence !== requestVersion.current) return;
+        if (error.status === 401 || error.status === 403) {
+          setTeamUser(null);
+          setOrders([]);
+          setProgress(null);
+          setWorkspaceReady(false);
+          setAuthStatus('signedOut');
+          setAuthError('Your session ended. Sign in again to continue.');
+        } else {
+          setSyncError('The workspace is temporarily offline. The last confirmed results are shown.');
+        }
       }
     };
     const timer = window.setInterval(refreshOrders, 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [workspaceReady, teamUser]);
-  const selected = orders.find(order => order.id === selectedId) || orders[0];
+  // Recompute on every server refresh as well as when staff switch views,
+  // keeping due badges in step with the Dubai day.
+  const queueItems = useMemo(() => workItems(orders, teamUser), [orders, teamUser]);
+  useEffect(() => {
+    if (!showWork || !isAdmin) { setWorkPayments({}); return; }
+    let active=true;
+    const refresh=()=>teamApi.finance().then(result=>{if (active) setWorkPayments(paymentWorkDetails(result.rows));}).catch(()=>{});
+    refresh();
+    const timer=window.setInterval(refresh,5000);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[showWork,isAdmin,teamUser?.id]);
+  function openWorkOrder(id, phone = false) {
+    if (!queueItems.some(item => item.id === id)) return;
+    setSelectedId(id);
+    setBatchId('');
+    setReportScope(null);
+    setFilter('All orders');
+    setQuery('');
+    if (!phone) setPage('orders');
+    requestAnimationFrame(() => {
+      const target = document.getElementById(phone ? 'monitor-details' : 'desktop-order-details');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'start'});
+    });
+  }
+  function openSearchResult(result) {
+    if (result.kind==='order') {
+      const order=orders.find(item=>item.id===result.id);
+      if (!order) return;
+      setSelectedId(order.id);setBatchId('');setReportScope(null);setQuery('');setFilter(order.status==='Deleted'?'Deleted':'All orders');setPage('orders');
+      requestAnimationFrame(()=>{
+        const target=document.getElementById(mobileMonitor?'monitor-details':'desktop-order-details');
+        target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});
+      });
+    } else if (result.kind==='client') {
+      setClientFocus(result.id);setPage('clients');
+    } else if (result.kind==='payment') {
+      setPaymentFocus(result.id);setPage('payments');
+    } else if (result.kind==='staff') {
+      setStaffFocus(result.id);setPage('progress');
+    } else if (result.kind==='page') {
+      if (result.id==='settings') setSettingsRequest(value=>value+1);
+      else if (result.id==='employees') void openTeamAdmin();
+      else if (mobileMonitor && result.id==='work') {
+        const work=document.getElementById('mobile-work');
+        if (work) {work.open=true;work.scrollIntoView({block:'start'});}
+      } else {
+        setClientFocus('');setPaymentFocus('');setStaffFocus('');setPage(result.id);setBatchId('');setReportScope(null);setQuery('');
+        if (result.id==='orders') setFilter(teamUser?.role==='moderator'?'Needs review':'All orders');
+      }
+    }
+  }
+  const orderProgress = useMemo(() => workspaceOrderProgress(orders), [orders]);
+  function selectOrderFilter(next, scroll = false) {
+    setFilter(next); setBatchId(''); setReportScope(null); setQuery('');
+    if (scroll) {
+      setPage('orders');
+      requestAnimationFrame(() => document.getElementById(mobileMonitor ? 'mobile-order-section' : 'purchase-order-queue')?.scrollIntoView({block:'start', behavior:'smooth'}));
+    }
+  }
+  function viewReportOrders(scope) {
+    setReportScope(scope); setBatchId(''); setFilter('All orders'); setQuery('');
+    setSelectedId(scope.ids[0] || ''); setPage('orders');
+    requestAnimationFrame(() => window.scrollTo({top:0, behavior:'smooth'}));
+  }
   const visibleOrders = useMemo(() => orders.filter(order => {
-    const matchesFilter = filter === 'All orders' || (filter === 'Needs review' ? order.status === 'Needs review' : order.status === filter);
-    const text = (order.id + order.customer + order.supplier + order.product + order.companyContact + order.deliveryAddress + order.salesperson).toLowerCase();
-    return matchesFilter && text.includes(query.toLowerCase());
-  }), [orders, filter, query]);
+    const text = [order.id, order.jobOrderDetails?.lpoNumber, order.customer, order.supplier, order.product, order.companyContact, order.deliveryAddress, order.salesperson, order.ownerName].filter(Boolean).join(' ').toLowerCase();
+    return (!batchId || order.sourcePoId === batchId) && (!reportScope || reportScope.ids.includes(order.id)) &&
+      matchesOrderFilter(order, filter) && text.includes(query.toLowerCase());
+  }), [orders, filter, query, batchId, reportScope]);
+  const selected = visibleOrders.find(order => order.id === selectedId) || visibleOrders[0] || null;
+  const selectedIssues = visibleExtractionIssues(selected?.issues);
+  const selectedReady = selected && hasRequiredProductionFields({lineItems:orderLineItems(selected)}) &&
+    !hasOrderDimensionConflict({lineItems:orderLineItems(selected)});
+  const selectedChecks = selected ? reviewJobChecks({...selected, lineItems:orderLineItems(selected),
+    jobOrderDetails:{customerName:selected.customer,deliveryDate:selected.due,...selected.jobOrderDetails}}, {includeEditorChecks:true}) : [];
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || !isAdmin || mobileMonitor) { setStoredDocumentUrls({}); return; }
     let active = true;
     const urls = {};
     setStoredDocumentUrls({});
@@ -723,266 +679,217 @@ export default function App() {
     }
     loadUrls().catch(() => {});
     return () => { active = false; Object.values(urls).forEach(URL.revokeObjectURL); };
-  }, [selected?.id, selected?.attachments, selected?.lineItems]);
+  }, [isAdmin, mobileMonitor, selected?.id, selected?.revision]);
 
-  async function handleDocumentUpload(prefix, event) {
-    const file = event.currentTarget.files?.[0];
-    if (!file) return;
-    if (prefix.startsWith('artwork:')) {
-      const lineId = prefix.slice('artwork:'.length);
-      setLineArtworkFiles(current => ({ ...current, [lineId]: file }));
-      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · attached to this product line` }));
-      return;
+  function startIntake() {
+    if (intakeRun.current) { setPage('intake'); return; }
+    purchaseOrderInput.current?.click();
+  }
+
+  function cancelIntake(showNotice = true) {
+    const running = intakeRun.current;
+    if (!running || running.phase === 'saving') return;
+    intakeRun.current = null;
+    running.controller.abort();
+    void resetLocalDocumentReader();
+    writeInProgress.current = false;
+    setIntakeBusy(false);
+    setOcrPercent(null);
+    if (showNotice) {
+      setIntakeFailure('cancelled');
+      setIntakeStage('error');
     }
-    setSourceFiles(current => ({ ...current, [prefix]: file }));
-    setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading document…` }));
-    try {
-      const result = await readDocument(file, (status, progress) => {
-        if (status === 'recognizing text') {
-          setReadStatus(current => ({ ...current, [prefix]: `${file.name} · reading text ${Math.round(progress * 100)}%` }));
-        }
-      });
-      const suggestions = { ...suggestFieldsFromText(result.text),
-        ...Object.fromEntries(Object.entries(result.extractedPo || {}).filter(([key, value]) => key !== 'lineItems' && value)) };
-      const extractedJob = prefix === 'job' ? result.jobOrderDetails ? { header: result.jobOrderDetails, line: {} } : parseJobOrderText(result.text) : null;
-      if (extractedJob) {
-        setJobOrderDetails(current => Object.fromEntries(jobHeaderFields.map(([key]) => [key, current[key] || extractedJob.header[key] || ''])));
-      }
-      if (result.lineItems?.length) suggestions.lineItems = result.lineItems;
-      if (prefix === 'job' && extractedJob && Object.values(extractedJob.line).some(Boolean)) {
-        suggestions.lineItems = suggestions.lineItems.length ? suggestions.lineItems.map(item => ({ ...extractedJob.line, ...item })) : [{ ...extractedJob.line }];
-      }
-      setDocumentQuality(current => ({ ...current, [prefix]: { method: result.method, confidence: result.confidence } }));
-      let count = 0;
-      if (suggestions.lineItems.length) {
-        setLineItems(current => {
-          const size = Math.max(current.length, suggestions.lineItems.length);
-          return Array.from({ length: size }, (_, index) => {
-            const existing = current[index] || emptyLineItem();
-            const suggested = suggestions.lineItems[index];
-            return suggested ? { ...existing, [prefix]: { ...existing[prefix], ...suggested } } : existing;
-          });
-        });
-        count = suggestions.lineItems.length;
-      } else {
-        const inputMappings = [['size', suggestions.fields.size], ['board', suggestions.fields.board], ['quantity', suggestions.fields.quantity]];
-        for (const [key, value] of inputMappings) {
-          if (!value) continue;
-          setLineItems(current => current.map((line, index) => index === 0 ? { ...line, [prefix]: { ...line[prefix], [key]: value } } : line));
-        }
-      }
-      if (prefix === 'po') {
-        for (const [name, value] of [['customer', suggestions.customer], ['supplier', suggestions.supplier], ['companyContact', suggestions.companyContact], ['companyTrn', suggestions.companyTrn], ['supplierTrn', suggestions.supplierTrn], ['paymentDays', suggestions.paymentDays], ['deliveryAddress', suggestions.deliveryAddress], ['salesperson', suggestions.salesperson], ['due', suggestions.fields.delivery]]) {
-          const input = document.querySelector(`[name="${name}"]`);
-          if (input && value && !input.value) input.value = value;
-        }
-        setOrderTotals(current => ({
-          totalValue: current.totalValue || suggestions.totalValue,
-          tax: current.tax || suggestions.tax,
-          netTotal: current.netTotal || suggestions.netTotal
-        }));
-      }
-      setRecognizedText(current => ({ ...current, [prefix]: result.text }));
-      const confidenceText = result.confidence == null ? '' : ` · OCR confidence ${result.confidence}%`;
-      const suggestionText = suggestions.lineItems.length ? `${count} product lines suggested` : result.method.includes('OCR') ? 'no reliable product lines detected; enter and review them manually' : `${count} fields suggested`;
-      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${result.method}${confidenceText} · ${suggestionText}. Review before saving.` }));
-    } catch (error) {
-      setReadStatus(current => ({ ...current, [prefix]: `${file.name} · ${error.message || 'Could not read this file. Enter its details manually.'}` }));
-    }
+  }
+
+  function openImportedBatch() {
+    if (!intakeSummary) return;
+    const ids = new Set(intakeSummary.ids);
+    const first = orders.find(order=>ids.has(order.id));
+    if (!first) { setIntakeSummary(null); return; }
+    setBatchId(intakeSummary.sourcePoId || '');
+    setReportScope(null);
+    setSelectedId(intakeSummary.firstId && orders.some(o=>o.id===intakeSummary.firstId) ? intakeSummary.firstId : first.id);
+    setQuery('');
+    setFilter('All orders');
+    setPage('orders');
+    requestAnimationFrame(()=>document.getElementById('desktop-order-details')?.focus());
   }
 
   async function generateFromPurchaseOrder(event) {
-    const file = event.currentTarget.files?.[0];
-    if (!file || intakeBusy) return;
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file || !canEdit || writeInProgress.current) return;
+    input.value = '';
+    setPage('intake');
+    setIntakeSummary(null);
+    const run = {controller:new AbortController(),phase:'reading'};
+    const active = () => intakeRun.current === run && !run.controller.signal.aborted;
+    intakeRun.current = run;
+    writeInProgress.current = true;
+    requestVersion.current += 1;
     setIntakeBusy(true);
-    setIntakeError('');
-    setReadStatus({});
+    setIntakeFailure('');
+    setIntakeStage('reading');
+    setOcrPercent(null);
     try {
-      const result = useAi ? await readDocumentWithAi(file) : await readDocument(file, (status, progress) => {
-        if (status === 'recognizing text') {
-          setReadStatus({ po: `Reading scanned text ${Math.round(progress * 100)}%` });
+      const aiStatus = await aiRequest('status').catch(() => null);
+      const useExternal = Boolean(aiStatus?.enabled && canEdit && file.size <= 14 * 1024 * 1024);
+      if (!active()) return;
+      setIntakeExternal(useExternal);
+      checkIntakeFile(file,useExternal);
+      const readLocal = () => readDocument(file, (status, progress) => {
+        if (!active()) return;
+        if (/recogniz|ocr|scan/i.test(String(status))) {
+          run.phase = 'ocr';
+          setIntakeStage('ocr');
+          if (typeof progress === 'number' && Number.isFinite(progress)) setOcrPercent(Math.round(Math.min(1,Math.max(0,progress))*100));
         }
-      });
+      },run.controller.signal);
+      let result;
+      if (useExternal) {
+        const [local, ai] = await Promise.allSettled([readLocal(), readDocumentWithAi(file)]);
+        if (local.status === 'fulfilled' && ai.status === 'fulfilled') result = reconcilePoReads(local.value, ai.value);
+        else if (local.status === 'fulfilled') result = aiReadFailed(local.value, ai.reason?.message);
+        else if (ai.status === 'fulfilled') result = ai.value;
+        else throw ai.reason || local.reason;
+      } else result = await readLocal();
+      if (!active()) return;
       const suggestions = { ...suggestFieldsFromText(result.text),
         ...Object.fromEntries(Object.entries(result.extractedPo || {}).filter(([key, value]) => key !== 'lineItems' && value)) };
+      const candidateLines = result.lineItems?.length ? result.lineItems : suggestions.lineItems;
+      if (!hasReadableProducts(candidateLines)) throw intakeProblem('unreadable','No sufficiently readable product lines were found.');
       const id = `JOB-${Date.now().toString(36).toUpperCase()}-${newLineId().slice(-6).toUpperCase()}`;
-      const job = generateJob({ result, suggestions, id });
-      const duplicate = job.jobOrderDetails.lpoNumber && orders.some(order =>
-        normalizeValue(order.jobOrderDetails?.lpoNumber || '') === normalizeValue(job.jobOrderDetails.lpoNumber) &&
-        normalizeValue(order.customer || '') === normalizeValue(job.customer));
-      if (duplicate) {
-        setIntakeError('This customer and PO number already exist. Open the existing order to avoid a duplicate job.');
-        return;
-      }
+      const draft = generateJob({ result, suggestions, id });
+      const duplicate = draft.jobOrderDetails.lpoNumber && orders.some(order =>
+        normalizeValue(order.jobOrderDetails?.lpoNumber || '') === normalizeValue(draft.jobOrderDetails.lpoNumber) &&
+        normalizeValue(order.customer || '') === normalizeValue(draft.customer));
+      if (duplicate) throw intakeProblem('duplicate','This customer and PO number already exist.');
       const attachment = { id: `${id}::po`, name: file.name, type: file.type };
+      run.phase = 'saving';
+      setIntakeStage('saving');
       await saveDocument(attachment.id, file);
-      const newOrders = splitJobCards(job).map(card => ({ ...card, attachments: { po: attachment }, sourceMethod: result.method }));
-      setOrders(current => [...newOrders, ...current]);
-      setSelectedId(newOrders[0].id);
+      if (!active()) return;
+      const cards = splitJobCards(draft).map(card => ({
+        ...card, status: 'Needs review', attachments: { po: attachment }, sourceMethod: result.method
+      }));
+      const resultOfSave = await teamApi.createOrders(cards);
+      if (!active()) return;
+      const saved = resultOfSave.orders;
+      if (!Array.isArray(saved) || saved.length !== cards.length || saved.some(order => !order?.id)) {
+        throw intakeProblem('unconfirmed-save','The server did not confirm all job cards.');
+      }
+      for (const order of saved) applyOrder(order);
+      setSelectedId(saved[0]?.id || '');
+      setBatchId(saved[0]?.sourcePoId || '');
+      setReportScope(null);
       setFilter('All orders');
       setQuery('');
-      setIsAddOpen(false);
+      setIntakeSummary({
+        ids:saved.map(order=>order.id),firstId:saved[0]?.id,
+        sourcePoId:saved[0]?.sourcePoId,cardCount:saved.length,
+        reviewCount:saved.filter(order=>order.status==='Needs review').length,method:result.method
+      });
+      setPage('orders');
+      setReviewGenerated(true);
+      await refreshProgress();
     } catch (error) {
-      setIntakeError(error.message || 'The PO could not be read or saved. Please try again.');
+      if (!active()) return;
+      const kind = error.intakeCode || intakeErrorKind(error,run.phase,{optionalAI:useExternal});
+      setIntakeFailure(kind);
+      setIntakeStage('error');
     } finally {
-      setIntakeBusy(false);
-      setReadStatus({});
-      event.target.value = '';
+      if (intakeRun.current === run) {
+        intakeRun.current = null;
+        writeInProgress.current = false;
+        setIntakeBusy(false);
+        setOcrPercent(null);
+        setIntakeExternal(false);
+      }
     }
   }
 
-  function updateStatus(status) {
-    if (teamUser?.role === 'operator') return;
-    if (status === 'Approved' && hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
-    setOrders(current => current.map(order => order.id === selected.id ? enforceDimensionRule({ ...order, status, ...(status === 'Approved' ? { risk: 'low', issues: [] } : {}) }) : order));
+  function startManualDraft() {
+    if (!canEdit) return;
+    const id = `JOB-${Date.now().toString(36).toUpperCase()}-${newLineId().slice(-6).toUpperCase()}`;
+    setManualDraft({ id, customer: '', product: '', due: '', sourceMethod: 'Manual', sourceVerified: false,
+      status: 'Needs review', generatedFromPo: false, jobOrderDetails: {}, lineItems: [{ lineId: id + '-line-1', po: {}, job: {} }], issues: [] });
+    setPage('orders');
   }
 
+  async function loadClientOrder(id) {
+    const result = await teamApi.orders();
+    const order = parseOrders(result).find(item => item.id === id);
+    if (!order) throw new Error('This order is no longer available. Refresh the client list and try again.');
+    applyOrder(order);
+    return order;
+  }
 
-  async function createOrder(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form).entries());
-    const itemDifferences = [];
-    const completenessWarnings = [];
-    let calculatedSubtotal = 0;
-    lineItems.forEach((line, index) => {
-      for (const [key, label] of comparedFields) {
-        const poValue = (line.po[key] || '').trim();
-        const jobValue = (line.job[key] || '').trim();
-        if (key === 'itemCode' || key === 'description') {
-          if (poValue && jobValue && normalizeValue(poValue) !== normalizeValue(jobValue)) itemDifferences.push(`Line ${index + 1}: ${label} differs (PO: ${poValue}; job card: ${jobValue}).`);
-          continue;
-        }
-        if (!poValue || !jobValue) {
-          completenessWarnings.push(`Line ${index + 1}: ${label} is missing from the ${!poValue && !jobValue ? 'purchase order and job card' : !poValue ? 'purchase order' : 'job card'}. Confirm before production.`);
-        } else if (normalizeValue(poValue) !== normalizeValue(jobValue)) {
-          itemDifferences.push(`Line ${index + 1}: ${label} differs (PO: ${poValue}; job card: ${jobValue}).`);
-        }
-      }
-      const quantity = numericValue(line.po.quantity);
-      const rate = numericValue(line.po.rate);
-      const amount = numericValue(line.po.amount);
-      if (!line.po.rate.trim()) completenessWarnings.push(`Line ${index + 1}: rate is missing from the purchase order.`);
-      if (!line.po.amount.trim()) completenessWarnings.push(`Line ${index + 1}: line amount is missing from the purchase order.`);
-      if (line.po.amount.trim()) calculatedSubtotal += amount;
-      if (quantity && rate && amount && Math.abs(quantity * rate - amount) > 0.01) {
-        itemDifferences.push(`Line ${index + 1}: quantity × rate does not match the entered line amount.`);
-      }
-      if (line.additionalDescriptionEnabled && line.additionalDescription?.trim()) {
-        const source = line.additionalDescriptionBy === 'supplier' ? 'supplier' : 'customer';
-        completenessWarnings.push(`Line ${index + 1}: last-minute description from the ${source} needs review before production.`);
-      }
+  async function openClientOrder(id) {
+    await loadClientOrder(id);
+    setSelectedId(id); setPage('orders'); setBatchId(''); setReportScope(null); setFilter('All orders'); setQuery('');
+  }
+
+  async function reorderClientOrder(id, client) {
+    if (!canEdit) return;
+    const previous = await loadClientOrder(id);
+    const nextId = `JOB-${Date.now().toString(36).toUpperCase()}-${newLineId().slice(-6).toUpperCase()}`;
+    const lineItems = orderLineItems(previous).map((line,index) => {
+      const po = { ...line.po, rate:'', amount:'' };
+      const job = { ...line.job, currentPrice:'' };
+      return { lineId:`${nextId}-line-${index+1}`, po, job, outsideConfirmed:false,
+        ...(line.printDescription ? {printDescription:line.printDescription} : {}) };
     });
-    if (jobOrderDetails.customerName && values.customer && normalizeValue(jobOrderDetails.customerName) !== normalizeValue(values.customer)) {
-      itemDifferences.push(`Customer on the job card differs from the purchase order (${jobOrderDetails.customerName} vs ${values.customer}).`);
-    }
-    const totalValue = orderTotals.totalValue.trim() || (calculatedSubtotal ? calculatedSubtotal.toFixed(2) : '');
-    const tax = orderTotals.tax.trim();
-    const calculatedNetTotal = totalValue && tax ? (numericValue(totalValue) + numericValue(tax)).toFixed(2) : '';
-    const expectedNetTotal = orderTotals.netTotal.trim();
-    const netTotal = calculatedNetTotal || expectedNetTotal;
-    if (!totalValue) completenessWarnings.push('Order total value is missing.');
-    if (!tax) completenessWarnings.push('Tax amount is missing. Enter 0 if no tax applies.');
-    if (!values.paymentDays.trim()) completenessWarnings.push('Payment term duration is missing.');
-    if (!values.companyContact.trim()) completenessWarnings.push('Company contact number is missing.');
-    if (!values.companyTrn.trim()) completenessWarnings.push('Company TRN is missing.');
-    if (!values.deliveryAddress.trim()) completenessWarnings.push('Delivery address is missing. Confirm the destination on the purchase order.');
-    if (!values.salesperson.trim()) completenessWarnings.push('Salesperson is missing. Enter the person who received this order.');
-    if (totalValue && calculatedSubtotal && Math.abs(numericValue(totalValue) - calculatedSubtotal) > 0.01) {
-      itemDifferences.push('Order total value does not match the sum of the product line amounts.');
-    }
-    if (calculatedNetTotal && expectedNetTotal && Math.abs(numericValue(expectedNetTotal) - numericValue(calculatedNetTotal)) > 0.01) {
-      itemDifferences.push('Net total does not equal total value plus tax.');
-    }
-    const qualityWarnings = Object.entries(documentQuality)
-      .filter(([,quality]) => quality?.confidence != null && quality.confidence < 80)
-      .map(([prefix,quality]) => `${prefix === 'po' ? 'Purchase order' : 'Job order'} OCR confidence is low (${quality.confidence}%). Check the source file.`);
-    const issues = [...itemDifferences, ...completenessWarnings, ...qualityWarnings];
-    const id = `ORD-${Date.now().toString(36).toUpperCase()}`;
-    const attachments = Object.fromEntries(['po','job'].map(prefix => [prefix, sourceFiles[prefix] ? { id: `${id}::${prefix}`, name: sourceFiles[prefix].name, type: sourceFiles[prefix].type } : null]));
-    const savedLineItems = lineItems.map((line, index) => {
-      const file = lineArtworkFiles[line.lineId];
-      return {
-        ...line,
-        artwork: file ? { id: `${id}::line-${index + 1}::artwork`, name: file.name, type: file.type } : null
-      };
-    });
+    setManualDraft({ id:nextId, customer:client.name, supplier:previous.supplier || '', product:previous.product,
+      companyTrn:client.trn, companyContact:client.contact, customerAddress:client.address, due:'',
+      sourceMethod:'Manual', sourceVerified:false, generatedFromPo:false, status:'Needs review', issues:[], lineItems,
+      jobOrderDetails:{ customerName:client.name, jobNo:'', lpoNumber:'', lpoDate:'', jobDate:'', deliveryDate:'', location:'' } });
+  }
+
+  async function saveManualOrder(order) {
+    if (!canEdit || writeInProgress.current) throw new Error('Another update is still in progress.');
+    writeInProgress.current = true;
+    requestVersion.current += 1;
     try {
-      for (const prefix of ['po','job']) if (sourceFiles[prefix]) await saveDocument(attachments[prefix].id, sourceFiles[prefix]);
-      for (let index = 0; index < savedLineItems.length; index++) {
-        const file = lineArtworkFiles[lineItems[index].lineId];
-        if (file && savedLineItems[index].artwork) await saveDocument(savedLineItems[index].artwork.id, file);
-      }
-    } catch {
-      window.alert('The files could not be saved in this browser. Please try again or continue with manual entry.');
-      return;
+      const data = await teamApi.createOrder(order);
+      applyOrder(data.order);
+      setSelectedId(data.order.id);
+      setPage('orders');
+      setBatchId('');
+      setReportScope(null);
+      setFilter('All orders');
+      setQuery('');
+      setManualDraft(null);
+      await refreshProgress();
+    } finally {
+      writeInProgress.current = false;
     }
-    const newOrder = {
-      id, customer: values.customer.trim(), supplier: values.supplier.trim(), product: lineItems.length === 1 ? lineItems[0].po.description || lineItems[0].po.itemCode : `${lineItems.length} product lines`,
-      jobOrderDetails: { ...jobOrderDetails },
-      due: values.due.trim(), companyContact: values.companyContact.trim(), companyTrn: values.companyTrn.trim(), supplierTrn: values.supplierTrn.trim(), paymentDays: values.paymentDays.trim(), deliveryAddress: values.deliveryAddress.trim(), salesperson: values.salesperson.trim(),
-      totalValue, tax, netTotal,
-      status: issues.length ? 'Needs review' : 'Approved', risk: itemDifferences.length ? 'high' : issues.length ? 'medium' : 'low', attachments,
-      lineItems: savedLineItems.map(line => ({ ...line, po: { ...line.po }, job: { ...line.job } })), issues
-    };
-    setOrders(current => [enforceDimensionRule(newOrder), ...current]);
-    setSelectedId(newOrder.id);
-    setFilter('All orders');
-    setQuery('');
-    setIsAddOpen(false);
-    setSourceFiles({ po: null, job: null });
-    setLineArtworkFiles({});
-    setReadStatus({});
-    setRecognizedText({});
-    setDocumentQuality({});
-    setLineItems([emptyLineItem()]);
-    setJobOrderDetails(blankJobDetails());
-    setOrderTotals({ totalValue: '', tax: '', netTotal: '' });
-    form.reset();
   }
 
-  function updateLineItem(index, side, key, value) {
-    setLineItems(current => current.map((line, lineIndex) => {
-      if (lineIndex !== index) return line;
-      const updated = { ...line[side], [key]: value };
-      if (side === 'job' && ['boxLength', 'boxWidth', 'boxHeight'].includes(key)) {
-        const dimensions = [updated.boxLength, updated.boxWidth, updated.boxHeight];
-        if (dimensions.every(Boolean)) updated.size = `${dimensions.join(' × ')} mm`;
-      }
-      return { ...line, [side]: updated };
-    }));
-  }
-
-  function copyPurchaseOrderToJobCard(index) {
-    setLineItems(current => current.map((line, lineIndex) => {
-      if (lineIndex !== index) return line;
-      const dimensions = String(line.po.size || '').match(/\d+(?:\.\d+)?/g) || [];
-      return { ...line, job: {
-        ...line.job,
-        description: line.po.description || line.job.description,
-        size: line.po.size || line.job.size,
-        board: line.po.board || line.job.board,
-        quantity: line.po.quantity || line.job.quantity,
-        ...(dimensions.length >= 3 ? { boxLength: dimensions[0], boxWidth: dimensions[1], boxHeight: dimensions[2] } : {})
-      } };
-    }));
+  async function submitDecision(event) {
+    event.preventDefault();
+    if (!canModerate || writeInProgress.current || !decision) return;
+    const reason = new FormData(event.currentTarget).get('reason')?.trim() || '';
+    writeInProgress.current = true;
+    requestVersion.current += 1;
+    setMutationBusy(true);
+    setDecisionError('');
+    try {
+      const result = await teamApi.decision(decision.id, { decision: decision.action, revision: decision.revision, reason });
+      applyOrder(result.order, true);
+      setDecision(null);
+      await refreshProgress();
+    } catch (error) {
+      setDecisionError(error.message || 'The decision was not saved.');
+    } finally {
+      writeInProgress.current = false;
+      setMutationBusy(false);
+    }
   }
 
   function printJobCard() {
-    if (hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
+    if (selected.status === 'Deleted' || hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })) return;
     if (selected.status === 'Needs review' && !window.confirm('This card is held for review. Print a draft?')) return;
     window.print();
-  }
-
-  function updateLineNote(index, key, value) {
-    setLineItems(current => current.map((line, lineIndex) => lineIndex === index ? { ...line, [key]: value } : line));
-  }
-
-  function removeLineItem(index) {
-    const lineId = lineItems[index]?.lineId;
-    setLineItems(current => current.filter((_, row) => row !== index));
-    setLineArtworkFiles(current => { const next = { ...current }; delete next[lineId]; return next; });
-    setReadStatus(current => { const next = { ...current }; delete next[`artwork:${lineId}`]; return next; });
   }
 
   async function handleTeamSignIn(event) {
@@ -990,17 +897,18 @@ export default function App() {
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     setAuthBusy(true);
     setAuthError('');
+    setAuthNotice('');
     try {
       if (!serverInitialized) {
         await teamApi.bootstrap({
           setupToken: values.setupToken,
           name: values.name,
-          email: values.email,
+          username: values.username,
           password: values.password
         });
         setServerInitialized(true);
       }
-      const result = await teamApi.login(values.email, values.password);
+      const result = await teamApi.login(values.username?.trim() || values.name, values.password);
       await openTeamWorkspace(result.user);
     } catch (error) {
       setAuthError(error.message || 'Could not sign in.');
@@ -1010,11 +918,13 @@ export default function App() {
   }
 
   async function openTeamAdmin() {
+    if (!isAdmin) return;
+    setIsTeamAdminOpen(true);
     setTeamAdminError('');
     try {
-      const result = await teamApi.users();
-      setTeamMembers(result.users || []);
-      setIsTeamAdminOpen(true);
+      const [users,clients] = await Promise.all([teamApi.users(),teamApi.clients()]);
+      setTeamMembers(users.users || []); setTeamClients(clients.clients || []);
+      setAttributionClientId(''); setAttributionUserId('');
     } catch (error) {
       setTeamAdminError(error.message || 'Could not load employee accounts.');
     }
@@ -1027,7 +937,7 @@ export default function App() {
     setTeamAdminBusy(true);
     setTeamAdminError('');
     try {
-      await teamApi.createUser({ name: values.name, email: values.email, password: values.password, role: values.role });
+      await teamApi.createUser({ name: values.name, username: values.username, password: values.password, role: values.role });
       const result = await teamApi.users();
       setTeamMembers(result.users || []);
       form.reset();
@@ -1038,220 +948,395 @@ export default function App() {
     }
   }
 
+  async function changeEmployee(event) {
+    event.preventDefault();
+    if (!isAdmin || !accountAction) return;
+    const form = event.currentTarget;
+    setTeamAdminBusy(true);
+    setTeamAdminError('');
+    try {
+      const values=new FormData(form);
+      const update = {currentPassword:values.get('currentPassword'), ...(accountAction.action === 'reset' ? {password:values.get('password')} :
+        {role:values.get('role')})};
+      await teamApi.updateUser(accountAction.member.id, update);
+      setTeamMembers((await teamApi.users()).users || []);
+      setAccountAction(null);
+    } catch (error) { setTeamAdminError(error.message || 'The employee account could not be updated.'); }
+    finally { setTeamAdminBusy(false); }
+  }
+
+  async function setMemberActive(member, active) {
+    if (!isAdmin || teamAdminBusy) return;
+    setTeamAdminBusy(true); setTeamAdminError('');
+    try {
+      const result = await teamApi.updateUser(member.id, {active});
+      setTeamMembers(current => current.map(person => person.id === member.id ? result.user : person));
+    } catch (error) { setTeamAdminError(error.message || 'The employee account could not be updated.'); }
+    finally { setTeamAdminBusy(false); }
+  }
+
+  async function saveClientIntroducer(event) {
+    event.preventDefault();
+    const client=teamClients.find(item=>item.id===attributionClientId);
+    if (!isAdmin || !client || teamAdminBusy) return;
+    setTeamAdminBusy(true); setTeamAdminError('');
+    try {
+      const result=await teamApi.updateClientIntroducer(client.id,{revision:client.revision,introducedById:attributionUserId});
+      setTeamClients(current=>current.map(item=>item.id===client.id ? result.client : item));
+    } catch (error) {setTeamAdminError(error.message || 'Could not update client attribution.');}
+    finally {setTeamAdminBusy(false);}
+  }
+
+  async function changePassword(event) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setPasswordError('');
+    if (values.get('newPassword') !== values.get('confirmPassword')) {
+      setPasswordError('The two new passwords do not match.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      await teamApi.changePassword({ currentPassword: values.get('currentPassword'), newPassword: values.get('newPassword') });
+      await handleSignOut();
+      setAuthNotice('Password changed. Sign in with your new password.');
+    } catch (error) {
+      setPasswordError(error.message || 'Could not change your password.');
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   async function handleSignOut() {
+    cancelIntake(false);
     try { await teamApi.logout(); } catch {}
     setTeamUser(null);
     setWorkspaceReady(false);
+    setAuthNotice('');
     setOrders([]);
     setSelectedId('');
     setAuthStatus('signedOut');
-    orderSnapshotRef.current = null;
+    setProgress(null);
+    setDecision(null);
+    setManualDraft(null);
+    setTeamMembers([]);
+    setIsPasswordOpen(false);
+    setPasswordError('');
+    setAccountAction(null);
+    setReviewGenerated(false);
+    setIntakeBusy(false);
+    setBatchId('');
+    setReportScope(null);
+    setIntakeSummary(null);
+    setIsTeamAdminOpen(false);
+    setUndoNotice(null);
+    setStoredDocumentUrls({});
+    setPage('orders');
+    setWorkView({filter:'action',query:''});
+    setSyncError('');
+    setQuery('');
   }
 
+  const passwordDialog = isPasswordOpen && <div className="modal-backdrop"><form className="order-modal decision-dialog password-dialog" role="dialog" aria-modal="true" aria-labelledby="password-title" onSubmit={changePassword}>
+    <div className="modal-heading"><div><h2 id="password-title">Change password</h2><p>You’ll sign in again after saving the new password.</p></div><button className="modal-close" type="button" disabled={passwordBusy} onClick={() => setIsPasswordOpen(false)} aria-label="Close">×</button></div>
+    <label>Current password<input type="password" name="currentPassword" required autoComplete="current-password" autoFocus /></label>
+    <label>New password<input type="password" name="newPassword" required minLength={12} autoComplete="new-password" /></label>
+    <label>Confirm new password<input type="password" name="confirmPassword" required minLength={12} autoComplete="new-password" /></label>
+    {passwordError && <p className="auth-error" role="alert">{passwordError}</p>}
+    <div className="modal-actions"><button type="button" className="return-button" disabled={passwordBusy} onClick={() => setIsPasswordOpen(false)}>Cancel</button><button className="approve-button" type="submit" disabled={passwordBusy}>{passwordBusy ? 'Saving…' : 'Change password'}</button></div>
+  </form></div>;
+
   if (authStatus === 'checking') {
-    return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">B</div><h1>Opening Boxline</h1><p>Connecting to your office workspace…</p></div></div>;
+    return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">P</div><h1>Opening Pure Pack Boxes</h1><p>Connecting to your office workspace…</p></div></div>;
   }
 
   if (authStatus !== 'ready') {
     return <div className="auth-screen"><form className="auth-card" onSubmit={handleTeamSignIn}>
-      <div className="brand-mark">B</div><span className="eyebrow">BOXLINE · OFFICE WORKSPACE</span>
+      <ThemeToggle theme={theme} toggleTheme={toggleTheme} />
+      <div className="brand-mark">P</div><span className="eyebrow">PURE PACK BOXES · OFFICE WORKSPACE</span>
       <h1>{serverInitialized ? 'Welcome back' : 'Set up your workspace'}</h1>
-      <p>{serverInitialized ? 'Sign in with your employee account.' : 'Create the first administrator account for this Boxline server.'}</p>
-      {!serverInitialized && <><label>Your name<input name="name" autoComplete="name" required placeholder="Full name" /></label><label>One-time setup token<input name="setupToken" type="password" required autoComplete="off" placeholder="Server setup token" /></label></>}
-      <label>Email address<input name="email" type="email" required autoComplete="username" placeholder="name@company.com" /></label>
+      <p>{serverInitialized ? 'Sign in with your employee account.' : 'Create the first administrator account for this Pure Pack Boxes server.'}</p>
+      {!serverInitialized ? <><label>Your name<input name="name" autoComplete="name" required maxLength={100} placeholder="Full name" /></label>
+        <label>Username (optional)<input name="username" autoComplete="username" maxLength={100} placeholder="Defaults to your full name" /></label>
+        <label>One-time setup token<input name="setupToken" type="password" required autoComplete="off" placeholder="Server setup token" /></label></> :
+        <label>Username or full name<input name="username" required maxLength={320} autoComplete="username" placeholder="Enter your username or full name" /></label>}
       <label>Password<input name="password" type="password" required minLength={12} autoComplete={serverInitialized ? 'current-password' : 'new-password'} placeholder="At least 12 characters" /></label>
-      {authError && <p className="auth-error" role="alert">{authError}</p>}
+      {authError && <p className="auth-error" role="alert">{authError}</p>}{authNotice && <p className="form-feedback" role="status">{authNotice}</p>}
       <button className="primary-button auth-submit" type="submit" disabled={authBusy}>{authBusy ? 'Please wait…' : serverInitialized ? 'Sign in' : 'Create administrator'}</button>
-      {authStatus === 'unavailable' && <p className="auth-help">The Boxline server could not be reached. Check that the office server is running.</p>}
+      {authStatus === 'unavailable' && <p className="auth-help">The Pure Pack Boxes server could not be reached. Check that the office server is running.</p>}
     </form></div>;
   }
 
-  if (!selected) {
-    return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div><div className="sidebar-bottom"><div className="user-card"><div className="avatar">{(teamUser?.name || 'U').slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{teamUser?.role}</small></div></div><button className="nav-item" onClick={handleSignOut}>Sign out</button></div></aside><main className="main"><header className="topbar"><div className="breadcrumbs">Workspace <span>›</span><b>Order desk</b></div><div className="top-actions"><span className="sync"><i /> Connected to office server</span></div></header><section className="empty-workspace"><span className="eyebrow">ORDER CONTROL</span><h1>No orders yet</h1><p>Your shared workspace is ready. Upload the first customer purchase order to generate a job card.</p><label className="upload-button empty-upload" htmlFor="first-po">Choose purchase order</label><input id="first-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" onChange={generateFromPurchaseOrder} />{intakeBusy && <p>Reading purchase order…</p>}{intakeError && <p className="auth-error">{intakeError}</p>}</section></main></div>;
-  }
-
-  return (
-    <>
-    <div className="mobile-monitor">
+  if (mobileMonitor) {
+    return <div className="mobile-monitor">
       <header className="mobile-monitor-header">
-        <div><div className="mobile-brand"><span className="brand-mark">B</span><b>boxline</b></div><small>OWNER MONITORING · {teamUser?.name}</small></div>
-        <button onClick={handleSignOut}>Sign out</button>
+        <div><div className="mobile-brand"><span className="brand-mark">P</span><b>Pure Pack Boxes</b></div><small>READ-ONLY · {roleLabel(teamUser?.role)}</small></div>
+        <div className="mobile-actions"><GlobalSearch key={teamUser.id} orders={orders} role={teamUser.role} mobile onNavigate={openSearchResult} /><WorkspaceTutorial key={teamUser.id} user={teamUser} mobile openSettingsRequest={settingsRequest} onChangePassword={() => { setPasswordError(''); setIsPasswordOpen(true); }} /><ThemeToggle theme={theme} toggleTheme={toggleTheme} /><button className="return-button" onClick={handleSignOut}>Sign out</button></div>
       </header>
-      {syncError && <div className="mobile-sync-error">{syncError}</div>}
-      <div className="mobile-monitor-stats">
-        <div><b>{orders.length}</b><small>Total orders</small></div>
-        <div><b>{orders.filter(order => order.status === 'Needs review').length}</b><small>Needs review</small></div>
-        <div><b>{orders.filter(order => order.status === 'In production').length}</b><small>In production</small></div>
-      </div>
-      <section className="mobile-order-section">
-        <div className="mobile-section-title"><h2>Orders</h2><span>{visibleOrders.length} shown</span></div>
-        <input className="mobile-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search customer or order…" />
+      {syncError && <div className="mobile-sync-error" role="alert">{syncError}</div>}
+      <TeamProgress progress={orderProgress} expanded onSelect={label=>selectOrderFilter(label,true)} filter={filter} />
+      <details id="mobile-work" className="mobile-work-disclosure"><summary>My work <span>{queueItems.filter(item=>item.actionable).length} need action</span></summary>
+        <WorkQueue key={teamUser.id} items={queueItems} onOpen={id=>openWorkOrder(id,true)} mobile />
+      </details>
+      <section className="mobile-order-section" id="mobile-order-section">
+        <div className="mobile-section-title"><h2>{canModerate ? 'Workspace orders' : 'My orders'}</h2><span>{visibleOrders.length} shown</span></div>
+        <label className="monitor-filter">Order status<select aria-label="Order status" value={filter} onChange={event => selectOrderFilter(event.target.value)}>{orderFilters.map(item => <option key={item}>{item}</option>)}</select></label>
+        <input className="mobile-search" aria-label="Search orders"  value={query} onChange={event => setQuery(event.target.value)} placeholder="Search customer or order…" />
         <div className="mobile-order-list">
-          {visibleOrders.map(order => <button key={order.id} className={order.id === selected.id ? 'mobile-order-card selected' : 'mobile-order-card'} onClick={() => setSelectedId(order.id)}>
-            <div><b>{order.customer || 'Unnamed customer'}</b><span>{order.id}</span></div>
-            <div className="mobile-order-meta"><span className={'mobile-status status-' + String(order.status || '').toLowerCase().replace(/\s+/g, '-')}>{order.status}</span><small>Due {order.due || '—'}</small></div>
+          {visibleOrders.map(order => <button key={order.id} className={order.id === selected?.id ? 'mobile-order-card selected' : 'mobile-order-card'} aria-pressed={order.id === selected?.id} onClick={() => { setSelectedId(order.id); requestAnimationFrame(() => document.getElementById('monitor-details')?.scrollIntoView({ block: 'start', behavior: 'instant' })); }}>
+            <div><b>{order.customer || 'Unnamed customer'}</b><span>{order.jobOrderDetails?.jobNo || order.id}</span></div>
+            <div className="mobile-order-meta"><span className={'mobile-status status-' + String(order.status || '').toLowerCase().replace(/\s+/g, '-')}>{order.status}</span><small>Due {order.due || order.jobOrderDetails?.deliveryDate || '—'}</small></div>
           </button>)}
-          {!visibleOrders.length && <p className="mobile-empty">No matching orders.</p>}
+          {!visibleOrders.length && <p className="mobile-empty">{orders.length ? 'No matching orders.' : 'There are no orders to display yet.'}</p>}
         </div>
       </section>
-      <section className="mobile-order-detail">
+      {selected && <section id="monitor-details" tabIndex={-1} className="mobile-order-detail">
         <div className="mobile-section-title"><h2>Order details</h2><span>{selected.id}</span></div>
         <div className="mobile-detail-grid">
           <div><small>Customer</small><b>{selected.customer || '—'}</b></div>
-          <div><small>Supplier</small><b>{selected.supplier || '—'}</b></div>
           <div><small>Status</small><b>{selected.status || '—'}</b></div>
           <div><small>Delivery date</small><b>{selected.jobOrderDetails?.deliveryDate || selected.due || '—'}</b></div>
-          <div><small>Contact</small><b>{selected.companyContact || '—'}</b></div>
-          <div><small>Salesperson</small><b>{selected.salesperson || '—'}</b></div>
-          <div className="mobile-wide"><small>Delivery address</small><b>{selected.deliveryAddress || '—'}</b></div>
         </div>
-        {selected.attachments?.po && storedDocumentUrls.po && <a className="mobile-document-link" href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open original purchase order ↗</a>}
         <h3>Product specifications</h3>
-        {(orderLineItems(selected) || []).map((line, index) => <div className="mobile-product-card" key={line.lineId || index}>
+        {orderLineItems(selected).map((line, index) => <div className="mobile-product-card" key={line.lineId || index}>
           <b>{line.po?.description || line.job?.description || 'Product line ' + (index + 1)}</b>
           <div><span>PO dimensions</span><strong>{line.po?.size || '—'}</strong></div>
           <div><span>Job dimensions</span><strong>{line.job?.size || '—'}</strong></div>
           <div><span>Board / material</span><strong>{line.job?.board || line.po?.board || '—'}</strong></div>
           <div><span>Quantity</span><strong>{line.job?.quantity || line.po?.quantity || '—'}</strong></div>
         </div>)}
-        {selected.issues?.length > 0 && <div className="mobile-issues"><b>Items requiring attention</b>{selected.issues.map((issue, index) => <p key={index}>{issue}</p>)}</div>}
-      </section>
-      <footer className="mobile-monitor-footer">BOXLINE · PRIVATE OFFICE WORKSPACE</footer>
-    </div>
+      </section>}
+      <footer className="mobile-monitor-footer">PURE PACK BOXES · PRIVATE TEAM WORKSPACE</footer>
+      {passwordDialog}
+    </div>;
+  }
+
+  const heading = page === 'intake' ? 'Upload purchase order' : page === 'clients' ? 'Clients' : page === 'sales' ? 'Monthly sales' : page === 'payments' ? 'Payments' : showProgress ? 'Staff performance' : showWork ? 'My work' : teamUser.role === 'moderator' ? 'Review inbox' : 'Order desk';
+  const description = page === 'intake' ? 'Upload a customer PO to create job cards from its details.' : page === 'clients' ? 'Client details and purchase order history.' : page === 'sales' ? 'Review recorded purchase order and invoice values by month.' : page === 'payments' ? 'Track private invoice details and upcoming payment dates.' : showProgress ? 'Review each employee’s recorded workload and decisions.' : showWork ? 'See who needs to act and which open orders are overdue.' : teamUser.role === 'moderator' ? 'Review and decide on salesperson job orders.' : 'Turn purchase orders into job cards and track approval.';
+  return (
     <div className="app-shell desktop-workspace">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">B</div><div><strong>boxline</strong><small>ORDER CONTROL</small></div></div>
-        <div className="workspace-label">WORKSPACE</div>
-        <button className="nav-item active"><Icon>▦</Icon> Order desk <span className="nav-count">{orders.filter(o => o.status === 'Needs review').length}</span></button>
-        {['admin', 'manager'].includes(teamUser?.role) && <button className="nav-item" onClick={openTeamAdmin}><Icon>♙</Icon> Employees</button>}
-        <button className="nav-item"><Icon>◫</Icon> Production board</button>
-        <button className="nav-item"><Icon>▤</Icon> Customers</button>
+        <div className="brand"><div className="brand-mark">P</div><div><strong>Pure Pack Boxes</strong><small>ORDER CONTROL</small></div></div>
+        <div className="workspace-label workspace-label-row"><span>WORKSPACE</span><GlobalSearch key={teamUser.id} orders={orders} role={teamUser.role} onNavigate={openSearchResult} /></div>
+        <button className={'nav-item' + (page === 'orders' ? ' active' : '')} aria-pressed={page === 'orders'} onClick={() => { setPage('orders'); selectOrderFilter(teamUser.role === 'moderator' ? 'Needs review' : 'All orders'); }}><Icon>▦</Icon> {teamUser.role === 'moderator' ? 'Review inbox' : 'Order desk'} <span className="nav-count">{orders.filter(o => o.status === 'Needs review').length}</span></button>
+        <button className={'nav-item' + (showWork ? ' active' : '')} aria-pressed={showWork} aria-label="My work" onClick={() => setPage('work')}><Icon>✓</Icon> My work <span className="nav-count">{queueItems.filter(item=>item.actionable).length}</span></button>
+        {isAdmin && <button className={'nav-item' + (showProgress ? ' active' : '')} aria-pressed={showProgress} onClick={() => setPage('progress')}><Icon>◫</Icon> Staff performance</button>}
+        {canEdit && <button className={'nav-item' + (page === 'clients' ? ' active' : '')} aria-pressed={page === 'clients'} onClick={() => {setClientFocus('');setPage('clients');}}><Icon>▤</Icon> Clients</button>}
+        {isAdmin && <><button className={'nav-item' + (page === 'sales' ? ' active' : '')} aria-pressed={page === 'sales'} onClick={() => setPage('sales')}><Icon>▥</Icon> Monthly sales</button>
+          <button className={'nav-item' + (page === 'payments' ? ' active' : '')} aria-pressed={page === 'payments'} onClick={() => setPage('payments')}><Icon>◷</Icon> Payments</button></>}
+          {isAdmin && <button className="nav-item" onClick={openTeamAdmin}><Icon>♙</Icon> Employee accounts</button>}
         <div className="sidebar-bottom">
-          <div className="company-card"><span className="online-dot" /> <div><b>{selected.customer || 'Company details'}</b><small>Contact: {selected.companyContact || 'not entered'}</small><small>TRN: {selected.companyTrn || 'not entered'}</small></div></div>
-          <div className="user-card"><div className="avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{teamUser?.role}</small></div><button className="more" onClick={handleSignOut}>Sign out</button></div>
+          <WorkspaceTutorial key={teamUser.id} user={teamUser} openSettingsRequest={settingsRequest} onChangePassword={() => { setPasswordError(''); setIsPasswordOpen(true); }} />
+          <div className="user-card"><div className="avatar">{(teamUser?.name || 'U').slice(0,2).toUpperCase()}</div><div><b>{teamUser?.name}</b><small>{roleLabel(teamUser?.role)}</small></div>
+            <button type="button" className="signout-button" onClick={handleSignOut}><svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H4v12h4m5-9 3 3-3 3m-6-3h9"/></svg>Sign out</button></div>
         </div>
       </aside>
 
       <main className="main">
-        <header className="topbar">
-          <div className="breadcrumbs">Operations <span>/</span> <b>Order desk</b></div>
-          <div className="top-actions"><span className="sync"><i /> Office server · 5-second refresh</span><button className="icon-button" aria-label="Notifications">♧<b className="notification-dot" /></button><div className="avatar top-avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div></div>
+        {canEdit && <input ref={purchaseOrderInput} id="generate-po" type="file" hidden
+          accept="application/pdf,image/*,.xlsx,.xlsm,.csv" disabled={intakeBusy} onChange={generateFromPurchaseOrder} />}
+        <header className="workspace-header">
+          <div className="page-heading">
+            <div><div className="eyebrow">{new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date()).toUpperCase()}</div><h1>{heading}</h1><p>{description}</p></div>
+          </div>
+          <div className="header-controls">
+            <ThemeToggle theme={theme} toggleTheme={toggleTheme} />
+          </div>
         </header>
         {syncError && <div className="sync-error" role="alert">{syncError}</div>}
+        {undoNotice && orders.some(order=>order.id===undoNotice.id && order.undoWorkflow) && <div className="workflow-undo-notice" role="status">
+          <span>Order updated.</span><button type="button" className="return-button" disabled={mutationBusy} onClick={()=>undoOrderAction(undoNotice.id)}>↶ Undo {undoNotice.label}</button>
+          <button type="button" className="undo-dismiss" onClick={()=>setUndoNotice(null)} aria-label="Dismiss undo notice">×</button>
+        </div>}
 
         <section className="page">
-          <div className="page-heading">
-            <div><div className="eyebrow">TUESDAY, 17 DECEMBER 2026</div><h1>Order desk</h1><p>Generate job cards from purchase orders and track production checks.</p></div>
-            <button className="primary-button" onClick={() => { setIntakeError(''); setIsAddOpen(true); }}><span>＋</span> Add purchase order</button>
-          </div>
-
-          <div className="stats">
-            <div className="stat-card"><div className="stat-label">OPEN ORDERS <span className="stat-icon">▤</span></div><strong>{orders.length.toString().padStart(2, '0')}</strong><small><b className="neutral">Across both factories</b></small></div>
-            <div className="stat-card alert-stat"><div className="stat-label">NEEDS REVIEW <span className="stat-icon alert-icon">⚑</span></div><strong>{orders.filter(o => o.status === 'Needs review').length.toString().padStart(2, '0')}</strong><small><b className="red-text">Held from production</b></small></div>
-            <div className="stat-card"><div className="stat-label">APPROVED <span className="stat-icon green-icon">✓</span></div><strong>{orders.filter(o => o.status === 'Approved').length.toString().padStart(2, '0')}</strong><small><b className="green-text">Ready for production</b></small></div>
-            <div className="stat-card"><div className="stat-label">IN PRODUCTION <span className="stat-icon blue-icon">◷</span></div><strong>{orders.filter(o => o.status === 'In production').length.toString().padStart(2, '0')}</strong><small><b className="blue-text">Across both factories</b></small></div>
-          </div>
-
-          <div className="workspace-grid">
-            <section className="panel queue-panel">
-              <div className="panel-heading queue-heading"><div><h2>Purchase orders</h2><p>Incoming work across both factories</p></div><button className="filter-button">Latest first⌄</button></div>
-              <div className="queue-toolbar">
-                <div className="tabs">{['All orders', 'Needs review', 'Generated', 'Approved', 'In production'].map(item => <button key={item} className={filter === item ? 'tab selected' : 'tab'} onClick={() => setFilter(item)}>{item}{item === 'Needs review' && <span className="tab-badge">{orders.filter(o => o.status === item).length}</span>}</button>)}</div>
-                <label className="search"><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search orders..." /></label>
+          {page === 'intake' && canEdit && <section className="panel intake-page" aria-labelledby="intake-title">
+            <button type="button" className="return-button" disabled={intakeBusy} onClick={()=>setPage('orders')}>Back to order desk</button>
+            <h2 id="intake-title">Choose a purchase order</h2>
+            <section className="upload-card">
+              <div className="upload-card-heading"><div><b>Customer purchase order</b><small>PDF, image or spreadsheet</small></div><button type="button" className="upload-button" disabled={intakeBusy} onClick={startIntake}>{intakeBusy ? 'Reading…' : 'Choose PO'}</button>
               </div>
-              <div className="order-list">
-                {visibleOrders.map(order => <button key={order.id} className={selectedId === order.id ? 'order-row chosen' : 'order-row'} onClick={() => setSelectedId(order.id)}>
-                  <div className="row-top"><span className="order-id">{order.id}</span><span className={order.risk === 'high' ? 'risk-pill high' : order.risk === 'medium' ? 'risk-pill medium' : 'risk-pill low'}>{order.status === 'Needs review' ? order.risk === 'high' ? 'High risk' : 'Review' : order.status}</span></div>
+            </section>
+            <IntakeFeedback stage={intakeStage} percent={ocrPercent} errorKind={intakeFailure} guideId="generate-po-guide"
+              onCheckOrders={()=>{setPage('orders');setBatchId('');setFilter('All orders');setQuery('');}}
+              onRetry={startIntake}
+              onCancel={intakeExternal ? undefined : cancelIntake} />
+            <p className="modal-note">Original POs are stored privately for the administrator. Check the generated cards before review.</p>
+          </section>}
+          {page === 'orders' && canEdit && <div className="page-order-actions">
+            <OrderSourceMenu onUpload={startIntake} onManual={startManualDraft}
+              onHistory={()=>{setPage('clients');setBatchId('');setReportScope(null);setQuery('');}} />
+          </div>}
+          {page==='orders' && <TeamProgress progress={orderProgress} onSelect={label=>selectOrderFilter(label,true)} filter={filter} />}
+          {showProgress && isAdmin && <StaffPerformance focusId={staffFocus} />}
+          {page === 'clients' && canEdit && <ClientsPage key={teamUser.id+'-'+clientFocus} initialClientId={clientFocus} isAdmin={isAdmin} onOpenOrder={openClientOrder} onReorder={reorderClientOrder} />}
+          {isAdmin && ['sales','payments'].includes(page) && <FinanceReports key={page+'-'+paymentFocus} page={page} focusId={page==='payments'?paymentFocus:''} onViewPurchaseOrders={viewReportOrders} />}
+          {page === 'orders' && intakeSummary && <IntakeFeedback stage="success" summary={intakeSummary} onOpen={openImportedBatch} onDismiss={()=>setIntakeSummary(null)} />}
+          {page === 'orders' && batchId && <div className="modal-note import-batch-scope">Showing only this PO’s imported cards. <button className="return-button" type="button" onClick={()=>{setBatchId('');setFilter('All orders');setQuery('');}}>Show all orders</button></div>}
+          {page === 'orders' && reportScope && <div className="modal-note import-batch-scope">Showing purchase orders for {reportScope.month} · {reportScope.basis === 'invoice' ? 'Invoice date' : 'PO date'}. <button className="return-button" type="button" onClick={()=>selectOrderFilter('All orders')}>Show all orders</button></div>}
+          {showWork && <WorkQueue key={teamUser.id} items={queueItems} onOpen={id=>openWorkOrder(id)} view={workView} onViewChange={setWorkView} paymentDetails={isAdmin?workPayments:undefined} />}
+          {page === 'orders' && (!orders.length && !reportScope ? <section className="panel empty-workspace"><span className="eyebrow">ORDER DESK</span><h2>{canModerate && !canEdit ? 'No orders to review yet' : 'No orders yet'}</h2><p>{canEdit ? 'Add a customer purchase order to generate the first job card.' : 'Job orders will appear when a salesperson submits them.'}</p></section> :
+          <div className="workspace-grid">
+            <section className="panel queue-panel" id="purchase-order-queue">
+              <div className="panel-heading queue-heading"><div><h2>{teamUser.role === 'sales' ? 'My purchase orders' : 'Purchase orders'}</h2><p>{teamUser.role === 'sales' ? 'Only your customer orders are listed here.' : 'Orders this account can access.'}</p></div></div>
+              <div className="queue-layout">
+                <nav className="order-filter-rail" aria-label="Order status">
+                  {orderFilters.map(item => <button type="button" key={item}
+                    className={'order-filter-button' + (filter === item ? ' selected' : '') + (item === 'Needs review' ? ' review-tab' : '')}
+                    aria-pressed={filter === item} onClick={() => selectOrderFilter(item)}>
+                    {item}{item === 'Needs review' && <span className="tab-badge">{orderProgress.statuses.needsReview}</span>}
+                  </button>)}
+                </nav>
+                <div className="queue-results">
+                  <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search orders" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search orders…" /></label>
+                  <div className="order-list">
+                {visibleOrders.map(order => <button key={order.id} className={'order-row order-row-tone-' + statusTone(order.status) + (selected?.id === order.id ? ' chosen' : '') + (order.status === 'Needs review' ? ' needs-review-row' : '')} aria-pressed={selected?.id === order.id} onClick={() => setSelectedId(order.id)}>
+                  <div className="row-top"><span className="order-id">{order.jobOrderDetails?.jobNo || (order.generatedFromPo ? 'PO draft · '+(order.jobOrderDetails?.lpoNumber || order.id) : order.id)}</span><span className={'risk-pill order-tone-' + statusTone(order.status)}>{order.status}</span></div>
                   <strong>{order.customer}</strong><span className="product">{order.product}</span>
-                  <div className="row-bottom"><span>◷ Due {order.due.slice(0, 6)}</span><span>{order.companyContact || 'Contact not entered'}</span></div>
+                  <div className="row-bottom"><span>◷ Due {order.due || 'not set'}</span><span>{order.companyContact || 'Contact not entered'}</span></div>
                 </button>)}
                 {visibleOrders.length === 0 && <div className="empty">No orders match this view.</div>}
+                  </div>
+                </div>
               </div>
-              <div className="queue-footer">Showing {visibleOrders.length} of {orders.length} orders <button>View all orders →</button></div>
+              <div className="queue-footer">Showing {visibleOrders.length} of {orders.length} orders</div>
             </section>
 
-            <section className="panel detail-panel">
-              <div className="detail-head"><div><div className="order-id">{selected.id}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><button className="print-job-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={printJobCard}>Print job card</button></div>
+            {selected ? <section id="desktop-order-details" tabIndex={-1} className="panel detail-panel">
+              {selected.undoWorkflow && <div className="workflow-undo-inline"><span>Last workflow action</span><button type="button" className="return-button" disabled={mutationBusy} onClick={()=>undoOrderAction(selected.id)}>↶ Undo {selected.undoWorkflow.label}</button></div>}
+              <div className="detail-head"><div><div className="order-id">{selected.jobOrderDetails?.jobNo || (selected.generatedFromPo ? 'PO draft · '+(selected.jobOrderDetails?.lpoNumber || selected.id) : selected.id)}</div><h2>{selected.customer}</h2><p>{selected.supplier ? `Supplier: ${selected.supplier} · ` : ''}{selected.product}</p></div><div className="print-actions">
+                <button className="print-job-button" disabled={selected.status === 'Deleted' || !selectedReady} onClick={()=>setPrintPreviewId(selected.id)}>Preview print layout</button>
+                <button className="print-job-button" disabled={selected.status === 'Deleted' || !selectedReady} onClick={printJobCard}>Print job card</button>
+              </div></div>
               {createPortal(<div className="excel-print-root" dangerouslySetInnerHTML={{ __html: orderLineItems(selected).map(line => printSheetHtml({ ...selected, lineItems: [line] })).join('') }} />, document.getElementById('print-root') || document.body)}
-              {selected.issues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selected.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selected.issues[0]}</p>}</div></div>}
-              {selected.issues.length === 0 && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
+              {selected.status === 'Needs review' && <div className="needs-review-banner" role="status"><span aria-hidden="true">⚑</span><div><strong>Needs review</strong><p>Check the job card before approving this order.</p></div></div>}
+              {selectedIssues.length > 0 && <div className={selected.risk === 'high' ? 'issue-banner high-banner' : 'issue-banner medium-banner'}><span className="issue-symbol">!</span><div><b>{selected.risk === 'high' ? 'Order held — mismatch found' : 'Check required'}</b>{selected.generatedFromPo ? <ul>{selectedIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : <p>{selectedIssues[0]}</p>}</div></div>}
+              {selectedIssues.length === 0 && selectedChecks.length===0 && selectedReady && <div className="pass-banner"><span>✓</span><div><b>Checks passed</b><p>{selected.generatedFromPo ? 'Job card generated from the purchase order.' : 'Purchase order and job order details match.'}</p></div></div>}
+              {!selectedReady && <div className="needs-review-banner" role="status"><span aria-hidden="true">⚑</span><div><strong>Production details required</strong><p>Enter a valid quantity and box length, width and height before creating or printing the job card.</p></div></div>}
               <div className="comparison-title"><div><h3>Order comparison</h3><p>{selected.generatedFromPo ? 'Purchase order and generated job card' : 'Purchase order vs. job order'}</p></div><span className="auto-tag"><span>✳</span> AUTO-CHECKED</span></div>
               <div className="line-comparisons">
                 {orderLineItems(selected).map((line, index) => {
                   const lineId = line.lineId || `${selected.id}-line-${index + 1}`;
                   return <section className="line-comparison" key={lineId}>
-                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.description || 'Product details'}</b><span>{line.po.quantity ? `Qty ${line.po.quantity}` : ''}</span>{line.artwork && storedDocumentUrls[`artwork-${lineId}`] && <a href={storedDocumentUrls[`artwork-${lineId}`]} target="_blank" rel="noreferrer">Open this line's artwork</a>}</div>
+                  <div className="line-comparison-heading"><b>Line {index + 1}: {line.po.description || 'Product details'}</b><span>{[line.po.quantity ? `Qty ${line.po.quantity}` : '', line.po.requestedDelivery ? `Due ${line.po.requestedDelivery}` : ''].filter(Boolean).join(' · ')}</span>{line.artwork && storedDocumentUrls[`artwork-${lineId}`] && <a href={storedDocumentUrls[`artwork-${lineId}`]} target="_blank" rel="noreferrer">Open this line's artwork</a>}</div>
                   <div className="compare-table"><div className="compare-header"><span>DETAIL</span><span>PURCHASE ORDER</span><span>JOB CARD</span></div>
-                    {productFields.map(([key, label]) => {
+                    {(isAdmin ? productFields : productFields.filter(([key]) => !['rate', 'amount'].includes(key))).map(([key, label]) => {
                       const poValue = line.po[key] || '';
+                      const internal = key === 'size' && line.po.dimensionType === 'internal';
                       const financialOnly = ['rate', 'amount'].includes(key);
                       const jobValue = financialOnly ? '—' : (line.job[key] || '');
-                      const mismatch = !financialOnly && Boolean(poValue && jobValue && normalizeValue(poValue) !== normalizeValue(jobValue));
-                      return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
+                      const mismatch = !financialOnly && !internal && Boolean(poValue && jobValue && normalizeValue(poValue) !== normalizeValue(jobValue));
+                      return <div className={mismatch ? 'compare-row mismatch' : 'compare-row'} key={key}><b>{label}</b><span>{poValue || '—'}{internal && poValue ? ' (internal)' : ''}</span><span>{jobValue || '—'}{mismatch && <em>Mismatch</em>}</span></div>;
                     })}
                   </div>
-                  {jobProductionFields.some(([key]) => line.job[key]) && <div className="job-production-summary">{jobProductionFields.filter(([key]) => line.job[key]).map(([key, label]) => <div key={key} className={dimensionConflict(line).production && ['boxLength','boxWidth'].includes(key) ? 'dimension-invalid' : ''}><span>{label}</span><b>{line.job[key]}</b></div>)}</div>}
+                  {jobProductionFields.some(([key]) => line.job[key] && (isAdmin || key !== 'currentPrice')) && <div className="job-production-summary">{jobProductionFields.filter(([key]) => line.job[key] && (isAdmin || key !== 'currentPrice')).map(([key, label]) => <div key={key} className={dimensionConflict(line).production && ['boxLength','boxWidth'].includes(key) ? 'dimension-invalid' : ''}><span>{label}</span><b>{line.job[key]}</b></div>)}</div>}
                   {(dimensionConflict(line).production || dimensionConflict(line).po) && <p className="dimension-error" role="alert">Length must be greater than or equal to width. Correct the dimensions before continuing.</p>}
                   {line.additionalDescriptionEnabled && line.additionalDescription?.trim() && <div className="line-additional-description"><b>Last-minute description · {line.additionalDescriptionBy === 'supplier' ? 'Supplier' : 'Customer'}</b><p>{line.additionalDescription}</p></div>}
                 </section>;
                 })}
               </div>
-              <div className="order-totals">
-                <div><span>Payment terms</span><b>{selected.paymentDays ? `${selected.paymentDays} days` : '—'}</b></div>
+              {isAdmin && <div className="order-totals">
+                <div><span>Payment terms</span><b>{selected.paymentTermsText || (selected.paymentDays ? `${selected.paymentDays} days` : '—')}</b></div>
                 <div><span>Total value</span><b>{selected.totalValue || '—'}</b></div>
                 <div><span>Tax</span><b>{selected.tax || '—'}</b></div>
                 <div><span>Supplier TRN</span><b>{selected.supplierTrn || '—'}</b></div>
                 <div className="net-total"><span>Net total</span><b>{selected.netTotal || '—'}</b></div>
-              </div>
+              </div>}
               {selected.jobOrderDetails && Object.values(selected.jobOrderDetails).some(Boolean) && <section className="job-header-summary"><h3>Job card information</h3><div>{jobHeaderFields.filter(([key]) => selected.jobOrderDetails[key]).map(([key, label]) => <div key={key}><span>{label}</span><b>{selected.jobOrderDetails[key]}</b></div>)}</div></section>}
               <div className="order-contact-summary"><div><span>Delivery address</span><b>{selected.deliveryAddress || '—'}</b></div><div><span>Salesperson</span><b>{selected.salesperson || '—'}</b></div></div>
-              <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
+              {isAdmin ? <div className="source-note"><span>▧</span><div><b>Order source</b><small>{selected.attachments?.po || selected.attachments?.job ? `PO: ${selected.attachments?.po?.name || 'not attached'} · Job card: ${selected.attachments?.job?.name || 'not attached'}` : 'No source files attached'}</small></div>
                 <div className="source-file-links">{selected.attachments?.po && storedDocumentUrls.po && <a href={storedDocumentUrls.po} target="_blank" rel="noreferrer">Open PO</a>}{selected.attachments?.job && storedDocumentUrls.job && <a href={storedDocumentUrls.job} target="_blank" rel="noreferrer">Open job card</a>}{selected.attachments?.artwork && storedDocumentUrls.artwork && <a href={storedDocumentUrls.artwork} target="_blank" rel="noreferrer">Open artwork</a>}</div>
+              </div> : <p className="private-source-note">{canModerate ? 'Original files are private to administrators.' : 'Original files and payment details are private to administrators and moderators.'}</p>}
+              {selected.decision?.action === 'return' && selected.decision.reason && <p className="review-reasons"><b>Returned for correction:</b> {selected.decision.reason}</p>}
+              <div className="detail-bottom">
+                <div className="reviewer"><div className="avatar reviewer-avatar">{(teamUser?.name || 'U').slice(0,2).toUpperCase()}</div><span><b>{teamUser?.name}</b><small>{roleLabel(teamUser?.role)}</small></span></div>
+                <div className="review-actions" aria-label="Job card actions">
+                  {canEdit && ['Needs review','Returned','Generated'].includes(selected.status) && <button className="return-button" onClick={() => setReviewGenerated(true)}>Edit job card</button>}
+                  {canModerate && ['Needs review','Generated'].includes(selected.status) && <>
+                    <button className="approve-button" disabled={mutationBusy || !selectedReady || selectedChecks.length>0} title={selectedChecks.length ? 'Complete the required checks before approval.' : undefined} onClick={() => { setDecisionError(''); setDecision({ id: selected.id, revision: selected.revision, action: 'approve' }); }}>Approve order</button>
+                  </>}
+                  {isAdmin && ['Approved','In production'].includes(selected.status) && <button className="approve-button" disabled={mutationBusy} onClick={() => saveReviewedOrder({ ...selected, status: selected.status === 'Approved' ? 'In production' : 'Completed' }).catch(error => setSyncError(error.message))}>{selected.status === 'Approved' ? 'Start production' : 'Mark completed'}</button>}
+                  <span className={'order-state-label' + (selected.status === 'Needs review' ? ' is-review' : '')}>{selected.status}</span>
+                </div>
               </div>
-              <div className="detail-bottom"><div className="reviewer"><div className="avatar reviewer-avatar">{(teamUser?.name || "U").slice(0,2).toUpperCase()}</div><span><b>Signed in as {teamUser?.name}</b><small>{teamUser?.role} · Office workspace</small></span></div>
-                {selected.generatedFromPo ? <div className="review-actions"><button className="approve-button" onClick={() => setReviewGenerated(true)}>Review / edit card</button></div> : selected.status === 'Needs review' ? (teamUser?.role === 'operator' ? <div className="approved-label">Awaiting manager approval</div> : <div className="review-actions"><button className="return-button" onClick={() => updateStatus('Returned')}>Return</button><button className="approve-button" disabled={hasOrderDimensionConflict({ lineItems: orderLineItems(selected) })} onClick={() => updateStatus('Approved')}>Approve order <span>→</span></button></div>) : <div className="approved-label">✓ {selected.status}</div>}
-              </div>
-            </section>
-          </div>
-          <footer className="page-footer"><span>BOXLINE <b>·</b> ORDER CONTROL</span><span><i /> OFFICE SERVER · {teamUser?.role?.toUpperCase()}</span></footer>
+              {selected.status!=='Completed' && isAdmin && <details key={selected.id + ':' + selected.status} className="other-order-actions">
+                <summary>Other order actions</summary>
+                <div className="other-order-actions-buttons">
+                  {isAdmin && (selected.status === 'Deleted' ? <button className="return-button" disabled={mutationBusy} onClick={() => manageSelectedOrder('restore')}>Restore order</button> : <>
+                    {selected.status !== 'Completed' && <button className="return-button" disabled={mutationBusy} onClick={() => manageSelectedOrder(selected.status === 'On hold' ? 'resume' : 'hold')}>{selected.status === 'On hold' ? 'Resume order' : 'Put on hold'}</button>}
+                    <HoldToConfirm className="delete-order-button" label="Delete order" disabled={mutationBusy} onConfirm={() => manageSelectedOrder('delete')} />
+                  </>)}
+                </div>
+              </details>}
+            </section> : <section className="panel empty-workspace"><h2>No matching orders</h2><p>Choose another status or search term to see orders.</p></section>}
+          </div>)}
+          <footer className="page-footer"><span>PURE PACK BOXES <b>·</b> ORDER CONTROL</span></footer>
         </section>
-        {isTeamAdminOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsTeamAdminOpen(false); }}>
+        {printPreviewId && selected?.id === printPreviewId && <JobPrintPreview order={selected} lines={orderLineItems(selected)} onClose={()=>setPrintPreviewId('')}
+          onPrint={()=>{setPrintPreviewId('');requestAnimationFrame(printJobCard);}} />}
+        {isAdmin && isTeamAdminOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setIsTeamAdminOpen(false); }}>
           <div className="order-modal team-admin-modal" role="dialog" aria-modal="true" aria-labelledby="team-admin-title">
             <div className="modal-heading"><div><span className="eyebrow">WORKSPACE ACCESS</span><h2 id="team-admin-title">Employee accounts</h2><p>Each employee signs in with their own account.</p></div><button className="modal-close" type="button" onClick={() => setIsTeamAdminOpen(false)} aria-label="Close">×</button></div>
-            <div className="team-member-list">{teamMembers.map(member => <div className="team-member-row" key={member.id}><div className="avatar">{member.name.slice(0,2).toUpperCase()}</div><div><b>{member.name}</b><small>{member.email}</small></div><span className="team-role">{member.role}</span><span className={member.active ? 'member-active' : 'member-inactive'}>{member.active ? 'Active' : 'Disabled'}</span></div>)}</div>
-            {teamUser?.role === 'admin' ? <form className="team-create-form" onSubmit={handleCreateEmployee}>
+            {teamAdminError && <p className="auth-error" role="alert">{teamAdminError}</p>}
+            <div className="team-member-list">{teamMembers.map(member => <div className="team-member-row" key={member.id}>
+              <div className="avatar">{member.name.slice(0,2).toUpperCase()}</div><div><b>{member.name}</b><small>{member.username || member.name}</small></div>
+              <span className="team-role">{roleLabel(member.role)}</span>{!member.active && <span className="member-inactive">Disabled</span>}
+              {member.id !== teamUser.id && member.role !== 'admin' && <>
+                <button type="button" className="return-button" disabled={teamAdminBusy} onClick={() => { setTeamAdminError(''); setAccountAction({ member, action: 'role' }); }}>Change role</button>
+                <button type="button" className="return-button" disabled={teamAdminBusy} onClick={() => { setTeamAdminError(''); setAccountAction({ member, action: 'reset' }); }}>Reset password</button>
+                {member.active ? <HoldToConfirm name={member.name} disabled={teamAdminBusy} onConfirm={() => setMemberActive(member, false)} /> :
+                  <button type="button" className="return-button" disabled={teamAdminBusy} onClick={() => setMemberActive(member, true)}>Enable</button>}
+              </>}
+            </div>)}</div>
+            {accountAction ? <form className="team-create-form" onSubmit={changeEmployee}>
+              <h3>{accountAction.action === 'reset' ? 'Reset password for' : 'Change role for'} {accountAction.member.name}</h3>
+              {accountAction.action === 'reset' && <label>New password<input name="password" type="password" minLength={12} required autoComplete="new-password" /></label>}
+              {accountAction.action === 'role' && <label>Role<select name="role" defaultValue={accountAction.member.role}><option value="sales">Salesperson</option><option value="moderator">Moderator</option></select></label>}
+              <label>Your administrator password<input name="currentPassword" type="password" minLength={12} required autoComplete="current-password" /></label>
+              <div className="team-account-actions"><button className="return-button" type="button" disabled={teamAdminBusy} onClick={() => { setAccountAction(null); setTeamAdminError(''); }}>Cancel</button>
+                <button className="primary-button" type="submit" disabled={teamAdminBusy}>Confirm change</button></div>
+            </form> : <form className="team-create-form" onSubmit={handleCreateEmployee}>
               <h3>Add an employee</h3>
               <label>Full name<input name="name" required maxLength={100} placeholder="Employee name" /></label>
-              <label>Email address<input name="email" type="email" required placeholder="employee@company.com" /></label>
-              <label>Temporary password<input name="password" type="password" minLength={12} required placeholder="At least 12 characters" /></label>
-              <label>Role<select name="role" defaultValue="operator"><option value="operator">Operator</option><option value="manager">Manager</option></select></label>
+              <label>Username (optional)<input name="username" maxLength={100} placeholder="Defaults to full name" /></label>
+              <label>Initial password<input name="password" type="password" minLength={12} autoComplete="new-password" required placeholder="At least 12 characters" /></label>
+              <label>Role<select name="role" defaultValue="sales"><option value="sales">Salesperson</option><option value="moderator">Moderator</option></select></label>
               {teamAdminError && <p className="auth-error" role="alert">{teamAdminError}</p>}
               <button className="primary-button" type="submit" disabled={teamAdminBusy}>{teamAdminBusy ? 'Creating…' : 'Create employee account'}</button>
-            </form> : <p className="modal-note">Only an administrator can create employee accounts.</p>}
-            {teamAdminError && teamUser?.role !== 'admin' && <p className="auth-error">{teamAdminError}</p>}
+            </form>}
+            <form className="team-create-form client-attribution-form" onSubmit={saveClientIntroducer}>
+              <h3>Client attribution</h3>
+              <label>Client<select required value={attributionClientId} onChange={event=>{
+                const id=event.target.value;setAttributionClientId(id);
+                setAttributionUserId(teamClients.find(item=>item.id===id)?.introducedById || '');
+              }}><option value="">Select a client</option>
+                {teamClients.map(client=><option key={client.id} value={client.id}>{client.name}</option>)}
+              </select></label>
+              <label>Added by<select value={attributionUserId} disabled={!attributionClientId} onChange={event=>setAttributionUserId(event.target.value)}>
+                <option value="">Not recorded</option>{teamMembers.map(member=><option key={member.id} value={member.id}>{member.name}</option>)}
+              </select></label>
+              <button className="primary-button" type="submit" disabled={!attributionClientId || teamAdminBusy}>Save attribution</button>
+            </form>
           </div>
         </div>}
-        {reviewGenerated && <GeneratedJobReview key={selected.id} order={selected} onClose={() => setReviewGenerated(false)} onSave={updated => {
-          setOrders(current => current.map(order => order.id === updated.id ? updated : order));
+        {passwordDialog}
+        {canEdit && manualDraft && <GeneratedJobReview key={manualDraft.id} order={manualDraft} allowFinance={isAdmin} onClose={() => setManualDraft(null)} onSave={saveManualOrder} />}
+        {canEdit && selected && reviewGenerated && <GeneratedJobReview key={selected.id} order={{ ...selected, lineItems: orderLineItems(selected), jobOrderDetails: { customerName: selected.customer || '', deliveryDate: selected.due || '', ...selected.jobOrderDetails } }} allowFinance={isAdmin} onClose={() => setReviewGenerated(false)} onSave={async updated => {
+          await saveReviewedOrder(updated);
           setReviewGenerated(false);
         }} />}
-        {isAddOpen && <div className="modal-backdrop" onMouseDown={event => { if (!intakeBusy && event.target === event.currentTarget) setIsAddOpen(false); }}>
-          <div className="order-modal intake-modal" role="dialog" aria-modal="true" aria-labelledby="intake-title">
-            <div className="modal-heading"><div><span className="eyebrow">NEW INTAKE</span><h2 id="intake-title">Generate a job card</h2><p>Upload the customer purchase order. Boxline will extract its details and create the job card automatically.</p></div><button className="modal-close" type="button" disabled={intakeBusy} onClick={() => setIsAddOpen(false)} aria-label="Close">×</button></div>
-              <AiReading enabled={useAi} setEnabled={setUseAi} canConfigure={teamUser?.role === "admin"} />
-              <section className="upload-card">
-              <div className="upload-card-heading"><div><b>Customer purchase order</b><small>PDF, image, XLSX or CSV</small></div><label className="upload-button" htmlFor="generate-po">{intakeBusy ? 'Reading…' : 'Choose PO'}</label>
-                <input id="generate-po" type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.csv" disabled={intakeBusy} onChange={generateFromPurchaseOrder} />
-              </div>
-              <div className="upload-status" role="status">{intakeBusy ? readStatus.po || 'Reading the purchase order and generating the job card…' : 'Generation starts when you select the file.'}</div>
-            </section>
-            {intakeError && <p role="alert" className="modal-note">{intakeError}</p>}
-            <div className="modal-note">The original PO is saved with the generated job card. Missing or uncertain specifications are marked for review before production.</div>
-          </div>
+        {orderAction && isAdmin && <OrderActionDialog action={orderAction} busy={mutationBusy} error={orderActionError}
+          onCancel={()=>{if (!mutationBusy) setOrderAction(null);}} onConfirm={confirmOrderAction} />}
+        {decision && canModerate && <div className="modal-backdrop">
+          <form className="order-modal decision-dialog" role="dialog" aria-modal="true" aria-labelledby="decision-title" onSubmit={submitDecision}>
+            <div className="modal-heading"><div><h2 id="decision-title">{decision.action === 'approve' ? 'Approve job order?' : 'Return job order'}</h2><p>{decision.action === 'approve' ? 'This moves the job into the approved queue.' : 'Tell the salesperson what needs to be corrected.'}</p></div><button type="button" className="modal-close" aria-label="Close" disabled={mutationBusy} onClick={() => setDecision(null)}>×</button></div>
+            {decision.action === 'return' && <label>Reason for return<input name="reason" required autoFocus maxLength={300} placeholder="e.g. Confirm the outside dimensions" /></label>}
+            {decisionError && <p role="alert" className="auth-error">{decisionError}</p>}
+            <div className="modal-actions"><button type="button" className="return-button" disabled={mutationBusy} onClick={() => setDecision(null)}>Cancel</button><button className="approve-button" type="submit" disabled={mutationBusy}>{mutationBusy ? 'Saving…' : decision.action === 'approve' ? 'Confirm approval' : 'Return to salesperson'}</button></div>
+          </form>
         </div>}
       </main>
     </div>
-    </>
   );
 }
 

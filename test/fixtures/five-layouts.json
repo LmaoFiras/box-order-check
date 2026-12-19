@@ -1,0 +1,3613 @@
+[
+  {
+    "name": "01_Corporate_LPO.pdf",
+    "pages": [
+      [
+        {
+          "str": "Crescent Bay Appliances LLC",
+          "width": 284.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            785.89
+          ]
+        },
+        {
+          "str": "LOCAL PURCHASE ORDER",
+          "width": 198.33,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            360.95,
+            785.89
+          ]
+        },
+        {
+          "str": "Dubai | Procurement Department",
+          "width": 146.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            766.89
+          ]
+        },
+        {
+          "str": "CBA-LPO-1842",
+          "width": 85.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            473.93,
+            766.89
+          ]
+        },
+        {
+          "str": "SUPPLIER",
+          "width": 40.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            722.89
+          ]
+        },
+        {
+          "str": "ORDER DETAILS",
+          "width": 65.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            722.89
+          ]
+        },
+        {
+          "str": "Harbour Carton Manufacturing LLC",
+          "width": 167.78,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            705.89
+          ]
+        },
+        {
+          "str": "PO Date: 16/12/2026",
+          "width": 95.05,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            705.89
+          ]
+        },
+        {
+          "str": "Sharjah, UAE",
+          "width": 60.58,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            690.89
+          ]
+        },
+        {
+          "str": "Req. No.: CBA-PR-908",
+          "width": 102.81,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            690.89
+          ]
+        },
+        {
+          "str": "Vendor ID: V-01268",
+          "width": 88.38,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            675.89
+          ]
+        },
+        {
+          "str": "Delivery date: 23/12/2026",
+          "width": 113.95,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            675.89
+          ]
+        },
+        {
+          "str": "Payment: 60 days",
+          "width": 80.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            660.89
+          ]
+        },
+        {
+          "str": "Supply of corrugated cardboard boxes",
+          "width": 220.72,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            626.89
+          ]
+        },
+        {
+          "str": "#",
+          "width": 4.45,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            595.89
+          ]
+        },
+        {
+          "str": "Item code",
+          "width": 37.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            68,
+            595.89
+          ]
+        },
+        {
+          "str": "Description / size (L x W x H)",
+          "width": 109.36,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            595.89
+          ]
+        },
+        {
+          "str": "Unit",
+          "width": 15.55,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            595.89
+          ]
+        },
+        {
+          "str": "Qty",
+          "width": 13.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            366,
+            595.89
+          ]
+        },
+        {
+          "str": "Rate",
+          "width": 17.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            418,
+            595.89
+          ]
+        },
+        {
+          "str": "Amount",
+          "width": 30.22,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            479,
+            595.89
+          ]
+        },
+        {
+          "str": "1",
+          "width": 5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            564.89
+          ]
+        },
+        {
+          "str": "CB-320",
+          "width": 30.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            68,
+            564.89
+          ]
+        },
+        {
+          "str": "Corrugated carton 3-ply",
+          "width": 94.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            564.89
+          ]
+        },
+        {
+          "str": "NOS",
+          "width": 19.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            564.89
+          ]
+        },
+        {
+          "str": "1,200",
+          "width": 22.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            382.48,
+            564.89
+          ]
+        },
+        {
+          "str": "4.20",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            448.49,
+            564.89
+          ]
+        },
+        {
+          "str": "5,040.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.25,
+            564.89
+          ]
+        },
+        {
+          "str": "608 x 455 x 555 mm; Brown, 1-colour",
+          "width": 149.56,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            552.89
+          ]
+        },
+        {
+          "str": "printed",
+          "width": 27.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            540.89
+          ]
+        },
+        {
+          "str": "2",
+          "width": 5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            510.89
+          ]
+        },
+        {
+          "str": "CB-510",
+          "width": 30.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            68,
+            510.89
+          ]
+        },
+        {
+          "str": "Corrugated carton 5-ply",
+          "width": 94.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            510.89
+          ]
+        },
+        {
+          "str": "NOS",
+          "width": 19.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            510.89
+          ]
+        },
+        {
+          "str": "600",
+          "width": 15.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            389.99,
+            510.89
+          ]
+        },
+        {
+          "str": "5.55",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            448.49,
+            510.89
+          ]
+        },
+        {
+          "str": "3,330.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.25,
+            510.89
+          ]
+        },
+        {
+          "str": "415 x 415 x 700 mm; Brown, 2-colour",
+          "width": 149.56,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            498.89
+          ]
+        },
+        {
+          "str": "printed",
+          "width": 27.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            486.89
+          ]
+        },
+        {
+          "str": "3",
+          "width": 5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            456.89
+          ]
+        },
+        {
+          "str": "CB-530",
+          "width": 30.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            68,
+            456.89
+          ]
+        },
+        {
+          "str": "Corrugated carton 5-ply",
+          "width": 94.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            456.89
+          ]
+        },
+        {
+          "str": "NOS",
+          "width": 19.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            456.89
+          ]
+        },
+        {
+          "str": "450",
+          "width": 15.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            389.99,
+            456.89
+          ]
+        },
+        {
+          "str": "4.35",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            448.49,
+            456.89
+          ]
+        },
+        {
+          "str": "1,957.50",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.25,
+            456.89
+          ]
+        },
+        {
+          "str": "330 x 330 x 720 mm; Brown, printed",
+          "width": 144.57,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            137,
+            444.89
+          ]
+        },
+        {
+          "str": "DELIVERY INSTRUCTIONS",
+          "width": 102.23,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            396.89
+          ]
+        },
+        {
+          "str": "Total value",
+          "width": 48.91,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            322,
+            396.89
+          ]
+        },
+        {
+          "str": "10,327.50",
+          "width": 44.48,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            514.52,
+            396.89
+          ]
+        },
+        {
+          "str": "Deliver by road to Dubai.",
+          "width": 106.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            379.89
+          ]
+        },
+        {
+          "str": "VAT (5%)",
+          "width": 43.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            322,
+            376.89
+          ]
+        },
+        {
+          "str": "516.38",
+          "width": 30.58,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            528.42,
+            376.89
+          ]
+        },
+        {
+          "str": "Quote LPO number on invoice and delivery note.",
+          "width": 194.6,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            364.89
+          ]
+        },
+        {
+          "str": "Goods subject to inspection upon receipt.",
+          "width": 165.09,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            349.89
+          ]
+        },
+        {
+          "str": "Net total",
+          "width": 44,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            322,
+            344.89
+          ]
+        },
+        {
+          "str": "AED 10,843.88",
+          "width": 88.88,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            470.12,
+            344.89
+          ]
+        },
+        {
+          "str": "Prepared by / Purchase Executive",
+          "width": 136.06,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            91.89
+          ]
+        },
+        {
+          "str": "Approved by / Manager",
+          "width": 93.55,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            336,
+            91.89
+          ]
+        },
+        {
+          "str": "SAMPLE - fictional test data; not valid for ordering",
+          "width": 176.97,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            28
+          ]
+        },
+        {
+          "str": "Page 1 of 1",
+          "width": 40.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.36,
+            28
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "name": "02_ERP_Purchase_Order.pdf",
+    "pages": [
+      [
+        {
+          "str": "Atlas Meridian Logistics LLC",
+          "width": 247.05,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            551.28
+          ]
+        },
+        {
+          "str": "PURCHASE ORDER 4500031827",
+          "width": 276.08,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            529.81,
+            551.28
+          ]
+        },
+        {
+          "str": "Purchasing organisation: AE01",
+          "width": 123.56,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            532.28
+          ]
+        },
+        {
+          "str": "Company code: 1100",
+          "width": 85.55,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            169.57,
+            532.28
+          ]
+        },
+        {
+          "str": "Currency: AED",
+          "width": 60.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            265.12,
+            532.28
+          ]
+        },
+        {
+          "str": "VENDOR 00001726",
+          "width": 72.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            46,
+            491.28
+          ]
+        },
+        {
+          "str": "DOCUMENT DATA",
+          "width": 70.66,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            310,
+            491.28
+          ]
+        },
+        {
+          "str": "SHIP-TO PLANT",
+          "width": 61.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570,
+            491.28
+          ]
+        },
+        {
+          "str": "Falcon Grove Packaging LLC",
+          "width": 125.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            46,
+            474.28
+          ]
+        },
+        {
+          "str": "Document date: 2026-12-15",
+          "width": 116.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            310,
+            474.28
+          ]
+        },
+        {
+          "str": "WH-JAF / Jebel Ali, Dubai",
+          "width": 109.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570,
+            474.28
+          ]
+        },
+        {
+          "str": "Ajman, UAE",
+          "width": 49.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            46,
+            459.28
+          ]
+        },
+        {
+          "str": "Requisition: PR-100498",
+          "width": 95.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            310,
+            459.28
+          ]
+        },
+        {
+          "str": "Required: 2026-12-28",
+          "width": 87.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570,
+            459.28
+          ]
+        },
+        {
+          "str": "Terms: 30 days net",
+          "width": 77.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            310,
+            444.28
+          ]
+        },
+        {
+          "str": "Transport: road",
+          "width": 61.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570,
+            444.28
+          ]
+        },
+        {
+          "str": "Item",
+          "width": 16.45,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            391.28
+          ]
+        },
+        {
+          "str": "Material",
+          "width": 30.23,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            85,
+            391.28
+          ]
+        },
+        {
+          "str": "Short text",
+          "width": 37.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            170,
+            391.28
+          ]
+        },
+        {
+          "str": "Size (mm)",
+          "width": 37.78,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            318,
+            391.28
+          ]
+        },
+        {
+          "str": "Board",
+          "width": 23.11,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            421,
+            391.28
+          ]
+        },
+        {
+          "str": "Delivery date",
+          "width": 49.8,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            497,
+            391.28
+          ]
+        },
+        {
+          "str": "Order qty",
+          "width": 36.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            577,
+            391.28
+          ]
+        },
+        {
+          "str": "UoM",
+          "width": 17.33,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            641,
+            391.28
+          ]
+        },
+        {
+          "str": "Net price",
+          "width": 34.23,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            680,
+            391.28
+          ]
+        },
+        {
+          "str": "Net value",
+          "width": 35.57,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            740,
+            391.28
+          ]
+        },
+        {
+          "str": "00010",
+          "width": 25.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            360.28
+          ]
+        },
+        {
+          "str": "MAT-004812",
+          "width": 52.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            85,
+            360.28
+          ]
+        },
+        {
+          "str": "Plain kraft RSC carton",
+          "width": 89.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            170,
+            360.28
+          ]
+        },
+        {
+          "str": "600 x 400 x 350",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            318,
+            360.28
+          ]
+        },
+        {
+          "str": "5 ply / BC",
+          "width": 39.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            421,
+            360.28
+          ]
+        },
+        {
+          "str": "2026-12-28",
+          "width": 46.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            497,
+            360.28
+          ]
+        },
+        {
+          "str": "2500",
+          "width": 20.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            607.98,
+            360.28
+          ]
+        },
+        {
+          "str": "EA",
+          "width": 12.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            641,
+            360.28
+          ]
+        },
+        {
+          "str": "3.85",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            709.49,
+            360.28
+          ]
+        },
+        {
+          "str": "9,625.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            360.28
+          ]
+        },
+        {
+          "str": "00020",
+          "width": 25.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            330.28
+          ]
+        },
+        {
+          "str": "MAT-004935",
+          "width": 52.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            85,
+            330.28
+          ]
+        },
+        {
+          "str": "Plain kraft RSC carton",
+          "width": 89.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            170,
+            330.28
+          ]
+        },
+        {
+          "str": "400 x 300 x 250",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            318,
+            330.28
+          ]
+        },
+        {
+          "str": "3 ply / B",
+          "width": 32.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            421,
+            330.28
+          ]
+        },
+        {
+          "str": "2026-12-28",
+          "width": 46.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            497,
+            330.28
+          ]
+        },
+        {
+          "str": "1800",
+          "width": 20.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            607.98,
+            330.28
+          ]
+        },
+        {
+          "str": "EA",
+          "width": 12.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            641,
+            330.28
+          ]
+        },
+        {
+          "str": "2.15",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            709.49,
+            330.28
+          ]
+        },
+        {
+          "str": "3,870.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            330.28
+          ]
+        },
+        {
+          "str": "00030",
+          "width": 25.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            300.28
+          ]
+        },
+        {
+          "str": "MAT-006120",
+          "width": 52.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            85,
+            300.28
+          ]
+        },
+        {
+          "str": "Heavy duty RSC carton",
+          "width": 94.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            170,
+            300.28
+          ]
+        },
+        {
+          "str": "720 x 480 x 460",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            318,
+            300.28
+          ]
+        },
+        {
+          "str": "5 ply / BC",
+          "width": 39.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            421,
+            300.28
+          ]
+        },
+        {
+          "str": "2026-12-28",
+          "width": 46.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            497,
+            300.28
+          ]
+        },
+        {
+          "str": "800",
+          "width": 15.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            612.99,
+            300.28
+          ]
+        },
+        {
+          "str": "EA",
+          "width": 12.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            641,
+            300.28
+          ]
+        },
+        {
+          "str": "6.25",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            709.49,
+            300.28
+          ]
+        },
+        {
+          "str": "5,000.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            300.28
+          ]
+        },
+        {
+          "str": "00040",
+          "width": 25.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            270.28
+          ]
+        },
+        {
+          "str": "MAT-006221",
+          "width": 52.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            85,
+            270.28
+          ]
+        },
+        {
+          "str": "Die-cut mailer carton",
+          "width": 83.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            170,
+            270.28
+          ]
+        },
+        {
+          "str": "250 x 180 x 120",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            318,
+            270.28
+          ]
+        },
+        {
+          "str": "3 ply / E",
+          "width": 32.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            421,
+            270.28
+          ]
+        },
+        {
+          "str": "2026-12-28",
+          "width": 46.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            497,
+            270.28
+          ]
+        },
+        {
+          "str": "1500",
+          "width": 20.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            607.98,
+            270.28
+          ]
+        },
+        {
+          "str": "EA",
+          "width": 12.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            641,
+            270.28
+          ]
+        },
+        {
+          "str": "1.30",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            709.49,
+            270.28
+          ]
+        },
+        {
+          "str": "1,950.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            270.28
+          ]
+        },
+        {
+          "str": "ITEM CONDITIONS",
+          "width": 71.56,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            234.28
+          ]
+        },
+        {
+          "str": "Net order value",
+          "width": 68.36,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570.89,
+            234.28
+          ]
+        },
+        {
+          "str": "20,445.00",
+          "width": 44.48,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            761.41,
+            234.28
+          ]
+        },
+        {
+          "str": "Prices per EA, excluding VAT. No deliveries without PO reference.",
+          "width": 282.6,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            214.28
+          ]
+        },
+        {
+          "str": "Input tax 5%",
+          "width": 55.59,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570.89,
+            214.28
+          ]
+        },
+        {
+          "str": "1,022.25",
+          "width": 38.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            766.97,
+            214.28
+          ]
+        },
+        {
+          "str": "Supplier to acknowledge quantities and requested delivery date.",
+          "width": 255.13,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            200.28
+          ]
+        },
+        {
+          "str": "Gross value",
+          "width": 62.97,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            570.89,
+            182.28
+          ]
+        },
+        {
+          "str": "AED 21,467.25",
+          "width": 88.88,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            717.01,
+            182.28
+          ]
+        },
+        {
+          "str": "Release status: SAMPLE / not released",
+          "width": 166.55,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            63
+          ]
+        },
+        {
+          "str": "SAMPLE - fictional test data; not valid for ordering",
+          "width": 176.97,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            28
+          ]
+        },
+        {
+          "str": "Page 1 of 1",
+          "width": 40.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.97,
+            28
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "name": "03_Retail_SKU_Order.pdf",
+    "pages": [
+      [
+        {
+          "str": "FERN & FINCH",
+          "width": 176.38,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            797.89
+          ]
+        },
+        {
+          "str": "Retail operations / Packaging replenishment",
+          "width": 195.64,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            773.89
+          ]
+        },
+        {
+          "str": "PURCHASE ORDER",
+          "width": 114,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            741.89
+          ]
+        },
+        {
+          "str": "FF/PO/26/0719",
+          "width": 102.56,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            456.72,
+            741.89
+          ]
+        },
+        {
+          "str": "BUYING ENTITY",
+          "width": 61.78,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            691.89
+          ]
+        },
+        {
+          "str": "VENDOR",
+          "width": 34.22,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            320,
+            691.89
+          ]
+        },
+        {
+          "str": "Fern & Finch Retail LLC",
+          "width": 113.35,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            674.89
+          ]
+        },
+        {
+          "str": "Oakline Corrugated Products LLC",
+          "width": 161.14,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            320,
+            674.89
+          ]
+        },
+        {
+          "str": "Mall fulfilment, Abu Dhabi UAE",
+          "width": 136.71,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            659.89
+          ]
+        },
+        {
+          "str": "Dubai, UAE",
+          "width": 52.24,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            320,
+            659.89
+          ]
+        },
+        {
+          "str": "ISSUED",
+          "width": 29.78,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            48,
+            611.89
+          ]
+        },
+        {
+          "str": "DELIVER BY",
+          "width": 48.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            216,
+            611.89
+          ]
+        },
+        {
+          "str": "REFERENCE",
+          "width": 49.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            391,
+            611.89
+          ]
+        },
+        {
+          "str": "17 Dec 2026",
+          "width": 62.99,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            48,
+            591.89
+          ]
+        },
+        {
+          "str": "27 Dec 2026",
+          "width": 62.99,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            216,
+            591.89
+          ]
+        },
+        {
+          "str": "Q-FF-129",
+          "width": 47.67,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            391,
+            591.89
+          ]
+        },
+        {
+          "str": "Replenishment items",
+          "width": 150.87,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            538.89
+          ]
+        },
+        {
+          "str": "SKU",
+          "width": 16.89,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            508.89
+          ]
+        },
+        {
+          "str": "Product",
+          "width": 30.22,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            108,
+            508.89
+          ]
+        },
+        {
+          "str": "Dimensions",
+          "width": 45.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            238,
+            508.89
+          ]
+        },
+        {
+          "str": "Board",
+          "width": 23.11,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            334,
+            508.89
+          ]
+        },
+        {
+          "str": "Units",
+          "width": 20,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            384,
+            508.89
+          ]
+        },
+        {
+          "str": "Unit cost",
+          "width": 34.22,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            446,
+            508.89
+          ]
+        },
+        {
+          "str": "Extended",
+          "width": 36.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            506,
+            508.89
+          ]
+        },
+        {
+          "str": "PKG-S",
+          "width": 28.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            477.89
+          ]
+        },
+        {
+          "str": "White mailer, black logo",
+          "width": 95.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            108,
+            477.89
+          ]
+        },
+        {
+          "str": "220 x 160 x 100 mm",
+          "width": 81.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            238,
+            477.89
+          ]
+        },
+        {
+          "str": "3-ply",
+          "width": 19.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            334,
+            477.89
+          ]
+        },
+        {
+          "str": "1,000 pcs",
+          "width": 39.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            393.98,
+            477.89
+          ]
+        },
+        {
+          "str": "AED 1.85",
+          "width": 38.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            454.48,
+            477.89
+          ]
+        },
+        {
+          "str": "1,850.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.25,
+            477.89
+          ]
+        },
+        {
+          "str": "PKG-M",
+          "width": 29.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            447.89
+          ]
+        },
+        {
+          "str": "White mailer, black logo",
+          "width": 95.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            108,
+            447.89
+          ]
+        },
+        {
+          "str": "310 x 240 x 180 mm",
+          "width": 81.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            238,
+            447.89
+          ]
+        },
+        {
+          "str": "3-ply",
+          "width": 19.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            334,
+            447.89
+          ]
+        },
+        {
+          "str": "1,500 pcs",
+          "width": 39.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            393.98,
+            447.89
+          ]
+        },
+        {
+          "str": "AED 2.75",
+          "width": 38.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            454.48,
+            447.89
+          ]
+        },
+        {
+          "str": "4,125.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.25,
+            447.89
+          ]
+        },
+        {
+          "str": "PKG-L",
+          "width": 27.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            417.89
+          ]
+        },
+        {
+          "str": "Kraft shipping carton",
+          "width": 82.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            108,
+            417.89
+          ]
+        },
+        {
+          "str": "450 x 350 x 280 mm",
+          "width": 81.54,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            238,
+            417.89
+          ]
+        },
+        {
+          "str": "5-ply",
+          "width": 19.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            334,
+            417.89
+          ]
+        },
+        {
+          "str": "700 pcs",
+          "width": 31.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            401.48,
+            417.89
+          ]
+        },
+        {
+          "str": "AED 4.10",
+          "width": 38.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            454.48,
+            417.89
+          ]
+        },
+        {
+          "str": "2,870.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.25,
+            417.89
+          ]
+        },
+        {
+          "str": "ORDER NOTES",
+          "width": 58.67,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            372.89
+          ]
+        },
+        {
+          "str": "Merchandise total",
+          "width": 78.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            372.89
+          ]
+        },
+        {
+          "str": "8,845.00",
+          "width": 38.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            520.08,
+            372.89
+          ]
+        },
+        {
+          "str": "Payment: 45 days from invoice",
+          "width": 132.05,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            355.89
+          ]
+        },
+        {
+          "str": "VAT 5%",
+          "width": 36.68,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            352.89
+          ]
+        },
+        {
+          "str": "442.25",
+          "width": 30.58,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            528.42,
+            352.89
+          ]
+        },
+        {
+          "str": "Deliver cartons flat-packed.",
+          "width": 109.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            340.89
+          ]
+        },
+        {
+          "str": "Label each bundle with SKU and quantity.",
+          "width": 167.09,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            325.89
+          ]
+        },
+        {
+          "str": "Order total",
+          "width": 56.23,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            327,
+            320.89
+          ]
+        },
+        {
+          "str": "AED 9,287.25",
+          "width": 81.65,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            477.35,
+            320.89
+          ]
+        },
+        {
+          "str": "Buyer: Retail purchasing team",
+          "width": 144.48,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            128.89
+          ]
+        },
+        {
+          "str": "Acknowledgement: supplier to confirm by email.",
+          "width": 190.57,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            110.89
+          ]
+        },
+        {
+          "str": "SAMPLE - fictional test data; not valid for ordering",
+          "width": 176.97,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            28
+          ]
+        },
+        {
+          "str": "Page 1 of 1",
+          "width": 40.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.36,
+            28
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "name": "04_Industrial_Specification_PO.pdf",
+    "pages": [
+      [
+        {
+          "str": "PURCHASE ORDER / TECHNICAL SCHEDULE",
+          "width": 328.33,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            477.55,
+            553.28
+          ]
+        },
+        {
+          "str": "DUNECREST",
+          "width": 149.33,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            549.28
+          ]
+        },
+        {
+          "str": "DI-2026-0084 | 15-Dec-2026",
+          "width": 146.76,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            659.13,
+            532.28
+          ]
+        },
+        {
+          "str": "Industrial Equipment FZE | SAIF Zone, Sharjah",
+          "width": 208.8,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            529.28
+          ]
+        },
+        {
+          "str": "SUPPLIER",
+          "width": 40.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            492.28
+          ]
+        },
+        {
+          "str": "COMMERCIAL TERMS",
+          "width": 85.33,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            492.28
+          ]
+        },
+        {
+          "str": "DELIVERY LOCATION",
+          "width": 84.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            605,
+            492.28
+          ]
+        },
+        {
+          "str": "Northfield Box Industries LLC",
+          "width": 141.68,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            475.28
+          ]
+        },
+        {
+          "str": "RFQ-26-221",
+          "width": 55.57,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            475.28
+          ]
+        },
+        {
+          "str": "SAIF Zone, Sharjah",
+          "width": 91.69,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            605,
+            475.28
+          ]
+        },
+        {
+          "str": "Umm Al Quwain, UAE",
+          "width": 98.35,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            460.28
+          ]
+        },
+        {
+          "str": "30% advance / 70% on delivery",
+          "width": 140.07,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            315,
+            460.28
+          ]
+        },
+        {
+          "str": "Due 05-Jan-2027",
+          "width": 77.26,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            605,
+            460.28
+          ]
+        },
+        {
+          "str": "A. Technical specification and order schedule",
+          "width": 261.42,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            425.28
+          ]
+        },
+        {
+          "str": "Drawing ref.",
+          "width": 46.23,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            396.28
+          ]
+        },
+        {
+          "str": "Internal size (mm)",
+          "width": 68.02,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            126,
+            396.28
+          ]
+        },
+        {
+          "str": "Wall / flute",
+          "width": 40.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            229,
+            396.28
+          ]
+        },
+        {
+          "str": "Construction & marking",
+          "width": 91.12,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            331,
+            396.28
+          ]
+        },
+        {
+          "str": "Qty",
+          "width": 13.34,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            486,
+            396.28
+          ]
+        },
+        {
+          "str": "UOM",
+          "width": 18.66,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            539,
+            396.28
+          ]
+        },
+        {
+          "str": "Due date",
+          "width": 33.78,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            584,
+            396.28
+          ]
+        },
+        {
+          "str": "AED / pc",
+          "width": 32.9,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            666,
+            396.28
+          ]
+        },
+        {
+          "str": "Line total",
+          "width": 35.56,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            734,
+            396.28
+          ]
+        },
+        {
+          "str": "DI-CR-01",
+          "width": 38,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            365.28
+          ]
+        },
+        {
+          "str": "800 x 600 x 500",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            126,
+            365.28
+          ]
+        },
+        {
+          "str": "7-ply / AAC",
+          "width": 45.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            229,
+            365.28
+          ]
+        },
+        {
+          "str": "Plain kraft; stitched joint",
+          "width": 95.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            331,
+            365.28
+          ]
+        },
+        {
+          "str": "300",
+          "width": 15.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            510.99,
+            365.28
+          ]
+        },
+        {
+          "str": "PCS",
+          "width": 18.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            539,
+            365.28
+          ]
+        },
+        {
+          "str": "05-Jan-2027",
+          "width": 50.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            584,
+            365.28
+          ]
+        },
+        {
+          "str": "12.50",
+          "width": 22.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            698.48,
+            365.28
+          ]
+        },
+        {
+          "str": "3,750.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            365.28
+          ]
+        },
+        {
+          "str": "DI-CR-02",
+          "width": 38,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            335.28
+          ]
+        },
+        {
+          "str": "650 x 450 x 420",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            126,
+            335.28
+          ]
+        },
+        {
+          "str": "5-ply / BC",
+          "width": 39.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            229,
+            335.28
+          ]
+        },
+        {
+          "str": "Black handling symbols",
+          "width": 94.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            331,
+            335.28
+          ]
+        },
+        {
+          "str": "900",
+          "width": 15.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            510.99,
+            335.28
+          ]
+        },
+        {
+          "str": "PCS",
+          "width": 18.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            539,
+            335.28
+          ]
+        },
+        {
+          "str": "05-Jan-2027",
+          "width": 50.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            584,
+            335.28
+          ]
+        },
+        {
+          "str": "6.75",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            703.49,
+            335.28
+          ]
+        },
+        {
+          "str": "6,075.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            335.28
+          ]
+        },
+        {
+          "str": "DI-CR-03",
+          "width": 38,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            43,
+            305.28
+          ]
+        },
+        {
+          "str": "420 x 300 x 300",
+          "width": 64.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            126,
+            305.28
+          ]
+        },
+        {
+          "str": "5-ply / BC",
+          "width": 39.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            229,
+            305.28
+          ]
+        },
+        {
+          "str": "Plain kraft; glued joint",
+          "width": 86.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            331,
+            305.28
+          ]
+        },
+        {
+          "str": "1,200",
+          "width": 22.52,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            503.48,
+            305.28
+          ]
+        },
+        {
+          "str": "PCS",
+          "width": 18.5,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            539,
+            305.28
+          ]
+        },
+        {
+          "str": "05-Jan-2027",
+          "width": 50.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            584,
+            305.28
+          ]
+        },
+        {
+          "str": "3.80",
+          "width": 17.51,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            703.49,
+            305.28
+          ]
+        },
+        {
+          "str": "4,560.00",
+          "width": 35.03,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.86,
+            305.28
+          ]
+        },
+        {
+          "str": "B. Acceptance criteria",
+          "width": 126.05,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            265.28
+          ]
+        },
+        {
+          "str": "Material value",
+          "width": 62.24,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            560.89,
+            259.28
+          ]
+        },
+        {
+          "str": "14,385.00",
+          "width": 44.48,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            761.41,
+            259.28
+          ]
+        },
+        {
+          "str": "1. Supply flat-packed cartons; protect bundles against moisture.",
+          "width": 281.8,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            245.28
+          ]
+        },
+        {
+          "str": "VAT @ 5%",
+          "width": 49.61,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            560.89,
+            239.28
+          ]
+        },
+        {
+          "str": "719.25",
+          "width": 30.58,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            775.31,
+            239.28
+          ]
+        },
+        {
+          "str": "2. Verify internal dimensions (L x W x H); tolerance +/- 3 mm.",
+          "width": 270.36,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            229.28
+          ]
+        },
+        {
+          "str": "3. Submit first-off sample for approval before bulk dispatch.",
+          "width": 261.22,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            213.28
+          ]
+        },
+        {
+          "str": "PO commitment",
+          "width": 84.35,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            560.89,
+            207.28
+          ]
+        },
+        {
+          "str": "AED 15,104.25",
+          "width": 88.88,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            717.01,
+            207.28
+          ]
+        },
+        {
+          "str": "4. No material substitutions without buyer approval.",
+          "width": 226.76,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            197.28
+          ]
+        },
+        {
+          "str": "Engineering review",
+          "width": 76.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            68
+          ]
+        },
+        {
+          "str": "Procurement approval",
+          "width": 88.53,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            275,
+            68
+          ]
+        },
+        {
+          "str": "SAMPLE - fictional test data; not valid for ordering",
+          "width": 176.97,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            28
+          ]
+        },
+        {
+          "str": "Page 1 of 1",
+          "width": 40.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            764.97,
+            28
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "name": "05_Commercial_Order_Letter.pdf",
+    "pages": [
+      [
+        {
+          "str": "Silver Palm Food Trading LLC",
+          "width": 255.47,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            169.9,
+            793.89
+          ]
+        },
+        {
+          "str": "Purchasing Office | Al Quoz, Dubai, UAE",
+          "width": 168.63,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            213.32,
+            774.89
+          ]
+        },
+        {
+          "str": "To:",
+          "width": 17.1,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            724.89
+          ]
+        },
+        {
+          "str": "Blue Ridge Paper Packaging LLC",
+          "width": 189.38,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            67,
+            724.89
+          ]
+        },
+        {
+          "str": "Date: 18 December 2026",
+          "width": 111.72,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            447.56,
+            724.89
+          ]
+        },
+        {
+          "str": "Sharjah, UAE",
+          "width": 60.58,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            67,
+            708.89
+          ]
+        },
+        {
+          "str": "Ref: Quote BR-581",
+          "width": 85.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            474.24,
+            708.89
+          ]
+        },
+        {
+          "str": "Purchase order no. SPFT-PO-02658",
+          "width": 276.98,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            659.89
+          ]
+        },
+        {
+          "str": "Dear Sales Team,",
+          "width": 77.89,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            636.89
+          ]
+        },
+        {
+          "str": "Please supply the following cardboard cartons as agreed in your quotation.",
+          "width": 328.42,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            617.89
+          ]
+        },
+        {
+          "str": "1.",
+          "width": 10.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            567.89
+          ]
+        },
+        {
+          "str": "SP-12 - Corrugated cardboard box",
+          "width": 195.37,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            56.02,
+            567.89
+          ]
+        },
+        {
+          "str": "Size: 380 x 260 x 220 mm (L x W x H) | 3 ply",
+          "width": 197.67,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            54,
+            549.89
+          ]
+        },
+        {
+          "str": "Finish: Brown carton; printed",
+          "width": 127.27,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            54,
+            534.89
+          ]
+        },
+        {
+          "str": "Quantity: 750 Nos. @ AED 2.40 each",
+          "width": 188.48,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            54,
+            516.89
+          ]
+        },
+        {
+          "str": "AED 1,800.00",
+          "width": 75.37,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            483.9,
+            516.89
+          ]
+        },
+        {
+          "str": "2.",
+          "width": 10.01,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            471.89
+          ]
+        },
+        {
+          "str": "SP-24 - Corrugated cardboard box",
+          "width": 195.37,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            56.02,
+            471.89
+          ]
+        },
+        {
+          "str": "Size: 480 x 320 x 260 mm (L x W x H) | 5 ply",
+          "width": 197.67,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            54,
+            453.89
+          ]
+        },
+        {
+          "str": "Finish: Brown carton; printed",
+          "width": 127.27,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            54,
+            438.89
+          ]
+        },
+        {
+          "str": "Quantity: 1,000 Nos. @ AED 3.65 each",
+          "width": 197.66,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            54,
+            420.89
+          ]
+        },
+        {
+          "str": "AED 3,650.00",
+          "width": 75.37,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            483.9,
+            420.89
+          ]
+        },
+        {
+          "str": "Order value (excluding VAT)",
+          "width": 138.76,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            371.89
+          ]
+        },
+        {
+          "str": "AED 5,450.00",
+          "width": 68.49,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            490.79,
+            371.89
+          ]
+        },
+        {
+          "str": "VAT at 5%",
+          "width": 52.58,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            351.89
+          ]
+        },
+        {
+          "str": "AED 272.50",
+          "width": 59.31,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            499.96,
+            351.89
+          ]
+        },
+        {
+          "str": "Total order amount",
+          "width": 118.46,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            319.89
+          ]
+        },
+        {
+          "str": "AED 5,722.50",
+          "width": 94.22,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            465.06,
+            319.89
+          ]
+        },
+        {
+          "str": "Delivery: 24 December 2026 at Al Quoz, Dubai.",
+          "width": 210.64,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            288.89
+          ]
+        },
+        {
+          "str": "Payment: Cash on delivery.",
+          "width": 122.27,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            272.89
+          ]
+        },
+        {
+          "str": "Please reference this PO on your invoice and delivery note.",
+          "width": 262.9,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            256.89
+          ]
+        },
+        {
+          "str": "For Silver Palm Food Trading LLC",
+          "width": 177.87,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            221.89
+          ]
+        },
+        {
+          "str": "Authorised signatory",
+          "width": 82.04,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            167.89
+          ]
+        },
+        {
+          "str": "SAMPLE - fictional test data; not valid for ordering",
+          "width": 176.97,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            36,
+            28
+          ]
+        },
+        {
+          "str": "Page 1 of 1",
+          "width": 40.92,
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            518.36,
+            28
+          ]
+        }
+      ]
+    ]
+  }
+]

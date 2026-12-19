@@ -1,0 +1,11 @@
+.git
+node_modules
+dist
+public/tesseract
+public/tessdata
+public/fonts
+.boxline-data
+.env*
+**/*.log
+*.tar.gz
+*.zip

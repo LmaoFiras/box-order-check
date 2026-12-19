@@ -19,11 +19,11 @@ test('generates a card from the PO without a job order upload', () => {
   assert.equal(job.lineItems[0].job.ply, '3');
   assert.deepEqual(job.issues, []);
 });
-test('holds uncertain OCR and unspecified outside dimensions', () => {
+test('holds uncertain OCR without asking for unspecified outside dimensions', () => {
   const job = make({ ...complete, confidence: 72, lineItems: [{ ...complete.lineItems[0], description: 'Carton' }] });
   assert.equal(job.status, 'Needs review');
   assert.ok(job.issues.some(issue => issue.includes('OCR')));
-  assert.ok(job.issues.some(issue => issue.includes('outside dimensions')));
+  assert.ok(!job.issues.some(issue => issue.includes('outside dimensions')));
 });
 test('never treats a sheet size as a box size', () => {
   const job = make({ ...complete, lineItems: [{ ...complete.lineItems[0], description: 'Sheet size 1200 x 900 mm', size: '1200 x 900 mm' }] });
